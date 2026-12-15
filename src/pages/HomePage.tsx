@@ -1,9 +1,11 @@
-import { useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Cog, Drill, Hammer, Package, Wrench, type LucideIcon } from 'lucide-react'
 import SearchBox from '../components/SearchBox'
+import ImageCarousel from '../components/ImageCarousel'
 import { useStore } from './Store'
 import { categories, price, products } from '../data/data'
+import { productImages } from '../data/images'
 import { btnPrimary } from '../styles/ui'
 
 const categoryIcons: Record<string, LucideIcon> = {
@@ -13,20 +15,26 @@ const categoryIcons: Record<string, LucideIcon> = {
   'Spare Parts': Cog,
 }
 
+const PAGE = 24
+
 export default function HomePage() {
   const [q, setQ] = useState('')
-  const [selected, setSelected] = useState<string | null>(null)
-  const results = useRef<HTMLElement>(null)
+  const [selected, setSelected] = useState<string | null>(null) // null = all products
+  const [shown, setShown] = useState(PAGE)
+  const sentinel = useRef<HTMLDivElement>(null)
   const { dealer, add } = useStore()
   const nav = useNavigate()
 
-  const list = selected ? products.filter((p) => p.category === selected) : []
+  const list = useMemo(() => (selected ? products.filter((p) => p.category === selected) : products), [selected])
 
-  const pick = (c: string) => {
-    const next = selected === c ? null : c
-    setSelected(next)
-    if (next) setTimeout(() => results.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
-  }
+  useEffect(() => setShown(PAGE), [selected])
+  useEffect(() => { // endless scroll for large catalogs
+    const el = sentinel.current
+    if (!el) return
+    const io = new IntersectionObserver(([e]) => e.isIntersecting && setShown((n) => n + PAGE))
+    io.observe(el)
+    return () => io.disconnect()
+  }, [list])
 
   return (
     <div className="space-y-5 p-4 md:p-8">
@@ -44,7 +52,7 @@ export default function HomePage() {
               <button
                 type="button"
                 aria-pressed={on}
-                onClick={() => pick(c)}
+                onClick={() => setSelected(on ? null : c)} // tap again to show all
                 className={`flex min-h-11 min-w-20 flex-col items-center gap-1 rounded-md px-3 py-2 md:min-w-32 md:flex-row md:gap-3 md:px-4 ${
                   on ? 'bg-[#2F4858] text-white' : 'text-[#2F4858] hover:bg-[#e6ebed] active:bg-[#e6ebed]'}`}
               >
@@ -56,26 +64,24 @@ export default function HomePage() {
         })}
       </ul>
 
-      <section ref={results} aria-live="polite" className="scroll-mt-4">
-        {selected ? (
-          <>
-            <h2 className="mb-3 text-lg font-bold">{selected} <span className="text-sm font-normal text-[#4b5963]">({list.length} products)</span></h2>
-            <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {list.map((p) => (
-                <li key={p.sku} className="flex items-center gap-3 rounded-md bg-white p-3">
-                  <Link to={`/product/${p.sku}`} className="flex-1">
-                    <span className="block font-semibold">{p.name}</span>
-                    {dealer && <span className="block text-sm text-[#4b5963]">{p.sku} · {p.brand}</span>}
-                    <span className="block font-bold">{price(p.price)}</span>
-                  </Link>
-                  <button type="button" className={btnPrimary} onClick={() => add(p.sku)}>Add</button>
-                </li>
-              ))}
-            </ul>
-          </>
-        ) : (
-          <p className="text-[#4b5963]">Choose a category to see its products.</p>
-        )}
+      <section aria-live="polite">
+        <h2 className="mb-3 text-lg font-bold">
+          {selected ?? 'All products'} <span className="text-sm font-normal text-[#4b5963]">({list.length})</span>
+        </h2>
+        <ul className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
+          {list.slice(0, shown).map((p) => (
+            <li key={p.sku} className="flex flex-col gap-2 rounded-md bg-white p-2">
+              <ImageCarousel images={productImages(p.sku)} alt={p.name} />
+              <Link to={`/product/${p.sku}`} className="flex-1 px-1">
+                <span className="block font-semibold leading-snug">{p.name}</span>
+                {dealer && <span className="block text-sm text-[#4b5963]">{p.sku} · {p.brand}</span>}
+                <span className="block font-bold">{price(p.price)}</span>
+              </Link>
+              <button type="button" className={`${btnPrimary} w-full`} onClick={() => add(p.sku)}>Add to enquiry</button>
+            </li>
+          ))}
+        </ul>
+        <div ref={sentinel} className="h-1" />
       </section>
     </div>
   )

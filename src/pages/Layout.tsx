@@ -1,7 +1,8 @@
-import { NavLink, Outlet } from 'react-router-dom'
 import { useEffect, useState } from 'react'
-import { ClipboardList, House, LogIn, LogOut, Search } from 'lucide-react'
+import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { ClipboardList, House, Inbox, LogIn, LogOut, Search } from 'lucide-react'
 import { useStore } from './Store'
+import { useAuth } from '../lib/auth'
 
 function useOnline() {
   const [online, setOnline] = useState(navigator.onLine)
@@ -21,8 +22,11 @@ const icon = (active: boolean) => ({ size: 26, strokeWidth: active ? 2.6 : 1.8, 
 const label = 'hidden text-sm font-medium md:inline'
 
 export default function Layout() {
-  const { count, dealer, toggleDealer } = useStore()
+  const { role, isStaff, signOut } = useAuth()
   const online = useOnline()
+  const nav = useNavigate()
+  const signedIn = role !== 'guest'
+  const { count } = useStore()
   return (
     <div className="flex min-h-screen flex-col bg-[#F3F4F2] text-[#1F2A33] md:flex-row">
       <nav className="fixed inset-x-0 bottom-0 z-10 flex border-t border-[#c9d0d3] bg-white pb-[env(safe-area-inset-bottom)] md:sticky md:inset-x-auto md:bottom-auto md:top-0 md:h-screen md:w-60 md:shrink-0 md:flex-col md:items-stretch md:gap-1 md:self-start md:border-r md:border-t-0 md:px-3 md:py-6 md:pb-6">
@@ -45,10 +49,22 @@ export default function Layout() {
             </>
           )}
         </NavLink>
-        <button className={`${tab({ isActive: false })} md:mt-auto`} onClick={toggleDealer} aria-label={dealer ? 'Log out' : 'Dealer login'}>
-          {dealer ? <LogOut {...icon(false)} /> : <LogIn {...icon(false)} />}
-          <span className={label}>{dealer ? 'Log out' : 'Dealer login'}</span>
-        </button>
+        {isStaff && (
+          <NavLink to="/admin" aria-label="Enquiry inbox" className={tab}>
+            {({ isActive }) => <><Inbox {...icon(isActive)} /><span className={label}>Inbox</span></>}
+          </NavLink>
+        )}
+
+        {signedIn ? (
+          <button className={`${tab({ isActive: false })} md:mt-auto`} aria-label="Log out"
+            onClick={async () => { await signOut(); nav('/') }}>
+            <LogOut {...icon(false)} /><span className={label}>Log out</span>
+          </button>
+        ) : (
+          <NavLink to="/login" aria-label="Dealer login" className={(s) => `${tab(s)} md:mt-auto`}>
+            {({ isActive }) => <><LogIn {...icon(isActive)} /><span className={label}>Dealer login</span></>}
+          </NavLink>
+        )}
       </nav>
 
       <div className="flex min-w-0 flex-1 flex-col">
