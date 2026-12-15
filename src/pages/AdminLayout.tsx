@@ -1,5 +1,5 @@
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { Inbox, LayoutDashboard, LogOut, Package, PackagePlus, Store, Users } from 'lucide-react'
+import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { Inbox, LayoutDashboard, LogOut, Package, PackagePlus, Users } from 'lucide-react'
 import { useAuth } from '../lib/auth'
 
 // Phone: icon bar at the bottom. md and up: left sidebar with labels.
@@ -37,7 +37,6 @@ export default function AdminLayout() {
         </NavLink>
 
         <div className="hidden md:mt-auto md:block">
-          <Link to="/" className={tab({ isActive: false })}><Store {...icon(false)} /><span className={label}>View catalogue</span></Link>
         </div>
         <button className={tab({ isActive: false })} aria-label="Log out" onClick={async () => { await signOut(); nav('/login') }}>
           <LogOut {...icon(false)} /><span className={label}>Log out</span>

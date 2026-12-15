@@ -1,11 +1,12 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Plus, Trash2 } from 'lucide-react'
+import { ImagePlus, Plus, Trash2, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { btnGhost, btnPrimary, input } from '../styles/ui'
 
 const NEW = '__new__'
 const MAX_IMAGE = 5 * 1024 * 1024
+const MAX_FILES = 8
 
 type Option = { id: string; name: string; parent_id?: string | null }
 const empty = { sku: '', barcode: '', name: '', description: '', category_id: '', brand_id: '', new_brand: '', unit: 'piece', price: '', stock: '0', datasheet_url: '', status: 'active' }
@@ -27,6 +28,32 @@ export default function AdminAddProductPage() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const set = (k: keyof typeof empty) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value })
+  const [previews, setPreviews] = useState<string[]>([])
+
+  // Thumbnails for the chosen files; the URLs are released when the list changes.
+  useEffect(() => {
+    const urls = files.map((x) => URL.createObjectURL(x))
+    setPreviews(urls)
+    return () => urls.forEach((u) => URL.revokeObjectURL(u))
+  }, [files])
+
+  const addFiles = (list: FileList | null) => {
+    if (!list) return
+    const incoming = Array.from(list)
+    const images = incoming.filter((x) => x.type.startsWith('image/'))
+    const sized = images.filter((x) => x.size <= MAX_IMAGE)
+    const fresh = sized.filter((x) => !files.some((o) => o.name === x.name && o.size === x.size && o.lastModified === x.lastModified))
+    const room = MAX_FILES - files.length
+    setFiles([...files, ...fresh.slice(0, room)])
+
+    const notes: string[] = []
+    if (images.length < incoming.length) notes.push(`${incoming.length - images.length} file(s) skipped because they are not images`)
+    if (sized.length < images.length) notes.push(`${images.length - sized.length} image(s) skipped because they are over 5 MB`)
+    if (fresh.length > room) notes.push(`Only ${MAX_FILES} images are allowed per product`)
+    setError(notes.length ? notes.join('. ') + '.' : '')
+  }
+  const makeMain = (i: number) => setFiles([files[i], ...files.filter((_, j) => j !== i)])
+  const removeFile = (i: number) => setFiles(files.filter((_, j) => j !== i))
 
   useEffect(() => {
     ;(async () => {
@@ -85,15 +112,16 @@ export default function AdminAddProductPage() {
     const { error: ierr } = await supabase.from('inventory').insert({ product_id: product.id, quantity_available: qty })
     if (ierr) problems.push('the stock quantity')
 
-    let imageFails = 0
-    for (const [i, file] of files.entries()) {
+    // Upload all images at once; the order in the list becomes sort_order, so the first is the main image.
+    const results = await Promise.all(files.map(async (file, i) => {
       const path = `${sku}/${Date.now()}-${i}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`
       const up = await supabase.storage.from('product-images').upload(path, file, { contentType: file.type })
-      if (up.error) { imageFails++; continue }
+      if (up.error) return false
       const url = supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl
       const ins = await supabase.from('product_images').insert({ product_id: product.id, image_url: url, sort_order: i })
-      if (ins.error) imageFails++
-    }
+      return !ins.error
+    }))
+    const imageFails = results.filter((ok) => !ok).length
     if (imageFails) problems.push(`${imageFails} image${imageFails > 1 ? 's' : ''}`)
 
     setBusy(false)
@@ -149,9 +177,33 @@ export default function AdminAddProductPage() {
 
         <Field label="Datasheet link (PDF)"><input type="url" placeholder="https://…" className={input} value={f.datasheet_url} onChange={set('datasheet_url')} /></Field>
 
-        <Field label="Images" hint={files.length ? `${files.length} selected. The first is the main image.` : 'JPG, PNG or WebP, up to 5 MB each.'}>
-          <input type="file" multiple accept="image/*" className="block w-full text-sm" onChange={(e) => setFiles(Array.from(e.target.files ?? []))} />
-        </Field>
+        <fieldset>
+          <legend className="text-sm font-medium">Images <span className="font-normal text-[#4b5963]">({files.length} of {MAX_FILES})</span></legend>
+          <p className="mt-1 text-xs text-[#4b5963]">JPG, PNG or WebP, up to 5 MB each. The main image is shown first in the catalogue.</p>
+
+          {files.length > 0 && (
+            <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {files.map((file, i) => (
+                <li key={`${file.name}-${file.size}-${file.lastModified}`} className="space-y-2 rounded-md bg-white p-2">
+                  <div className="relative">
+                    {previews[i] && <img src={previews[i]} alt={file.name} className="aspect-square w-full rounded object-cover" />}
+                    {i === 0 && <span className="absolute left-1 top-1 rounded bg-[#F2B705] px-2 text-xs font-bold">Main</span>}
+                  </div>
+                  <div className="flex gap-1">
+                    {i > 0 && <button type="button" className={`${btnGhost} flex-1 px-2 text-xs`} onClick={() => makeMain(i)}>Make main</button>}
+                    <button type="button" className={`${btnGhost} ${i === 0 ? 'flex-1' : ''} px-2`} aria-label={`Remove ${file.name}`} onClick={() => removeFile(i)}><X size={18} aria-hidden /></button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <label className={`${btnGhost} mt-3 cursor-pointer focus-within:outline focus-within:outline-2 ${files.length >= MAX_FILES ? 'pointer-events-none opacity-50' : ''}`}>
+            <ImagePlus size={18} aria-hidden className="mr-2" />Add images
+            <input type="file" multiple accept="image/*" className="sr-only" disabled={files.length >= MAX_FILES}
+              onChange={(e) => { addFiles(e.target.files); e.target.value = '' }} />
+          </label>
+        </fieldset>
 
         <Field label="Status" hint="Draft products are hidden from the catalogue.">
           <select className={input} value={f.status} onChange={set('status')}><option value="active">Active</option><option value="draft">Draft</option></select>
