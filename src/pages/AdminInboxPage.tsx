@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, RefreshCw } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
-import { btnGhost, btnPrimary, input } from '../styles/ui'
+import EnquiryChat from '../components/EnquiryChat'
+import { btnGhost, input } from '../styles/ui'
 
 type Status = 'new' | 'quoted' | 'closed'
 type Enquiry = {
@@ -10,10 +11,10 @@ type Enquiry = {
   notes: string | null
   status: Status
   created_at: string
+  created_by: string
   customers: { shop_name: string } | null
   sender: { name: string; phone: string | null } | null
   enquiry_items: { id: string; product_name_snapshot: string; sku_snapshot: string; requested_qty: number; unit_price_snapshot: number }[]
-  enquiry_responses: { id: string; message: string; created_at: string }[]
 }
 
 const STATUSES: Status[] = ['new', 'quoted', 'closed']
@@ -30,17 +31,15 @@ export default function AdminInboxPage() {
   const [error, setError] = useState('')
   const [filter, setFilter] = useState<Status | 'all'>('all')
   const [selId, setSelId] = useState<string | null>(null)
-  const [reply, setReply] = useState('')
 
   const load = useCallback(async () => {
     setLoading(true); setError('')
     const { data, error: err } = await supabase
       .from('enquiries')
-      .select(`id, notes, status, created_at,
+      .select(`id, notes, status, created_at, created_by,
         customers(shop_name),
         sender:profiles(name, phone),
-        enquiry_items(id, product_name_snapshot, sku_snapshot, requested_qty, unit_price_snapshot),
-        enquiry_responses(id, message, created_at)`)
+        enquiry_items(id, product_name_snapshot, sku_snapshot, requested_qty, unit_price_snapshot)`)
       .order('created_at', { ascending: false })
     if (err) setError(navigator.onLine ? 'Could not load enquiries. Please try again.' : "You're offline. Connect to the internet to see enquiries.")
     else setRows((data ?? []) as unknown as Enquiry[])
@@ -53,6 +52,7 @@ export default function AdminInboxPage() {
   const total = sel?.enquiry_items.reduce((n, i) => n + i.unit_price_snapshot * i.requested_qty, 0) ?? 0
 
   const setStatus = async (id: string, status: Status) => {
+    if (status === 'closed' && !window.confirm('Close this enquiry? The chat messages will be permanently deleted.')) return
     setSaving(true); setError('')
     const { error: err } = await supabase.from('enquiries').update({ status }).eq('id', id)
     setSaving(false)
@@ -60,20 +60,11 @@ export default function AdminInboxPage() {
     setRows((cur) => cur.map((r) => (r.id === id ? { ...r, status } : r)))
   }
 
-  const sendReply = async () => {
-    if (!sel || !user || !reply.trim()) return
-    setSaving(true); setError('')
-    const { data, error: err } = await supabase
-      .from('enquiry_responses')
-      .insert({ enquiry_id: sel.id, responder_id: user.id, message: reply.trim() })
-      .select('id, message, created_at')
-      .single()
-    if (err || !data) { setSaving(false); return setError('Could not send the reply. Please try again.') }
-    const becomesQuoted = sel.status === 'new'
-    if (becomesQuoted) await supabase.from('enquiries').update({ status: 'quoted' }).eq('id', sel.id)
-    setRows((cur) => cur.map((r) => r.id === sel.id
-      ? { ...r, status: becomesQuoted ? 'quoted' : r.status, enquiry_responses: [...r.enquiry_responses, data] } : r))
-    setReply(''); setSaving(false)
+  // The first staff message on a new enquiry marks it as quoted.
+  const afterStaffMessage = async () => {
+    if (!sel || sel.status !== 'new') return
+    const { error: err } = await supabase.from('enquiries').update({ status: 'quoted' }).eq('id', sel.id)
+    if (!err) setRows((cur) => cur.map((r) => (r.id === sel.id ? { ...r, status: 'quoted' } : r)))
   }
 
   return (
@@ -95,7 +86,7 @@ export default function AdminInboxPage() {
           <ul>
             {visible.map((r) => (
               <li key={r.id}>
-                <button onClick={() => { setSelId(r.id); setReply('') }} aria-current={r.id === selId}
+                <button onClick={() => setSelId(r.id)} aria-current={r.id === selId}
                   className={`min-h-11 w-full rounded-md p-2 text-left ${r.id === selId ? 'bg-[#e6ebed]' : 'hover:bg-[#f0f2f3]'}`}>
                   <span className="flex items-center justify-between gap-2">
                     <span className="truncate font-semibold">{r.customers?.shop_name ?? 'Unknown shop'}</span>
@@ -136,23 +127,11 @@ export default function AdminInboxPage() {
                 </select>
               </label>
 
-              {sel.enquiry_responses.length > 0 && (
-                <div>
-                  <h3 className="mb-1 text-sm font-medium">Replies sent</h3>
-                  <ul className="space-y-2">
-                    {sel.enquiry_responses.map((m) => (
-                      <li key={m.id} className="rounded-md bg-white p-3 text-sm"><p>{m.message}</p><p className="mt-1 text-xs text-[#4b5963]">{when(m.created_at)}</p></li>
-                    ))}
-                  </ul>
-                </div>
+              {user && (
+                <EnquiryChat enquiryId={sel.id} ownerId={sel.created_by} userId={user.id} status={sel.status} viewer="staff"
+                  onSent={afterStaffMessage}
+                  onStatus={(st) => setRows((cur) => cur.map((r) => (r.id === sel.id ? { ...r, status: st } : r)))} />
               )}
-
-              <label className="block text-sm font-medium">Reply to dealer
-                <textarea className={`${input} mt-1 min-h-24 py-2`} value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Write the quotation or a note for the dealer" />
-              </label>
-              <button className={`${btnPrimary} disabled:opacity-60`} disabled={saving || !reply.trim()} onClick={sendReply}>
-                {saving ? 'Sending…' : 'Send reply'}
-              </button>
             </>
           )}
         </section>
