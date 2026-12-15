@@ -26,9 +26,9 @@ export default function AdminLayout() {
         <NavLink to="/admin/products" end aria-label="Products" className={tab}>
           {({ isActive }) => <><Package {...icon(isActive)} /><span className={label}>Products</span></>}
         </NavLink>
-        <NavLink to="/admin/products/new" aria-label="Add product" className={tab}>
+        {/* <NavLink to="/admin/products/new" aria-label="Add product" className={tab}>
           {({ isActive }) => <><PackagePlus {...icon(isActive)} /><span className={label}>Add product</span></>}
-        </NavLink>
+        </NavLink> */}
         <NavLink to="/admin/dealers" aria-label="Dealers" className={tab}>
           {({ isActive }) => <><Users {...icon(isActive)} /><span className={label}>Dealers</span></>}
         </NavLink>

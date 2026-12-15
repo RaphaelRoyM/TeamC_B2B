@@ -11,7 +11,6 @@ import RegisterPage from './pages/RegisterPage'
 import AdminLayout from './pages/AdminLayout'
 import AdminDashboardPage from './pages/AdminDashboardPage'
 import AdminProductsPage from './pages/AdminProductsPage'
-import AdminAddProductPage from './pages/AdminAddProductPage'
 import AdminDealersPage from './pages/AdminDealersPage.tsx'
 import AdminInboxPage from './pages/AdminInboxPage'
 
@@ -33,7 +32,6 @@ export default function App() {
             <Route path="/admin" element={<RequireRole roles={['admin', 'staff']}><AdminLayout /></RequireRole>}>
               <Route index element={<AdminDashboardPage />} />
               <Route path="products" element={<AdminProductsPage />} />
-              <Route path="products/new" element={<AdminAddProductPage />} />
               <Route path="dealers" element={<AdminDealersPage />} />
               <Route path="enquiries" element={<AdminInboxPage />} />
             </Route>
