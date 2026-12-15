@@ -1,0 +1,60 @@
+import { NavLink, Outlet } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { ClipboardList, House, LogIn, LogOut, Search } from 'lucide-react'
+import { useStore } from './Store'
+
+function useOnline() {
+  const [online, setOnline] = useState(navigator.onLine)
+  useEffect(() => {
+    const on = () => setOnline(true), off = () => setOnline(false)
+    window.addEventListener('online', on); window.addEventListener('offline', off)
+    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off) }
+  }, [])
+  return online
+}
+
+const tab = ({ isActive }: { isActive: boolean }) =>
+  `relative flex min-h-12 flex-1 items-center justify-center gap-3 md:w-full md:flex-none md:justify-start md:rounded-md md:px-4 ${
+    isActive ? 'text-[#1F2A33] md:bg-[#e6ebed]' : 'text-[#4b5963] md:hover:bg-[#f0f2f3]'}`
+
+const icon = (active: boolean) => ({ size: 26, strokeWidth: active ? 2.6 : 1.8, 'aria-hidden': true })
+const label = 'hidden text-sm font-medium md:inline'
+
+export default function Layout() {
+  const { count, dealer, toggleDealer } = useStore()
+  const online = useOnline()
+  return (
+    <div className="flex min-h-screen flex-col bg-[#F3F4F2] text-[#1F2A33] md:flex-row">
+      <nav className="fixed inset-x-0 bottom-0 z-10 flex border-t border-[#c9d0d3] bg-white pb-[env(safe-area-inset-bottom)] md:sticky md:inset-x-auto md:bottom-auto md:top-0 md:h-screen md:w-60 md:shrink-0 md:flex-col md:items-stretch md:gap-1 md:self-start md:border-r md:border-t-0 md:px-3 md:py-6 md:pb-6">
+        <span className="mb-4 hidden px-4 text-xl font-bold text-[#2F4858] md:block">PartsBook</span>
+
+        <NavLink to="/products" aria-label="Search products" className={tab}>
+          {({ isActive }) => <><Search {...icon(isActive)} /><span className={label}>Products</span></>}
+        </NavLink>
+        
+        <NavLink to="/" end aria-label="Home" className={tab}>
+          {({ isActive }) => <><House {...icon(isActive)} /><span className={label}>Home</span></>}
+        </NavLink>
+        
+        <NavLink to="/enquiry" aria-label={`Enquiry, ${count} items`} className={tab}>
+          {({ isActive }) => (
+            <>
+              <ClipboardList {...icon(isActive)} />
+              <span className={label}>Enquiry</span>
+              {count > 0 && <span className="absolute right-[22%] top-1 min-w-5 rounded-full bg-[#F2B705] px-1 text-center text-[11px] font-bold md:right-3 md:top-1/2 md:-translate-y-1/2">{count}</span>}
+            </>
+          )}
+        </NavLink>
+        <button className={`${tab({ isActive: false })} md:mt-auto`} onClick={toggleDealer} aria-label={dealer ? 'Log out' : 'Dealer login'}>
+          {dealer ? <LogOut {...icon(false)} /> : <LogIn {...icon(false)} />}
+          <span className={label}>{dealer ? 'Log out' : 'Dealer login'}</span>
+        </button>
+      </nav>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        {!online && <div role="status" className="bg-[#F2B705] px-4 py-2 text-sm font-medium">You're offline. Showing the saved catalog.</div>}
+        <main className="mx-auto w-full max-w-5xl flex-1 pb-24 md:pb-10"><Outlet /></main>
+      </div>
+    </div>
+  )
+}
