@@ -31,7 +31,7 @@ export default function ProductListPage() {
       (!pickedBrands.length || (p.brand && pickedBrands.includes(p.brand))) &&
       (!t || `${p.name} ${p.sku}`.toLowerCase().includes(t)))
     return out.sort((a, b) => sort === 'price-asc' ? unit(a) - unit(b) : sort === 'price-desc' ? unit(b) - unit(a) : a.name.localeCompare(b.name))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
   }, [products, categories, q, category, sort, pickedBrands, approvedDealer])
 
   useEffect(() => setShown(PAGE), [q, category, sort, pickedBrands])

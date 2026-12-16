@@ -2,7 +2,6 @@ import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { Inbox, LayoutDashboard, LogOut, Package, Users } from 'lucide-react'
 import { useAuth } from '../lib/auth'
 
-// Phone: icon bar at the bottom. md and up: left sidebar with labels.
 const tab = ({ isActive }: { isActive: boolean }) =>
   `relative flex min-h-12 flex-1 items-center justify-center gap-3 md:w-full md:flex-none md:justify-start md:rounded-md md:px-4 ${
     isActive ? 'text-[#1F2A33] md:bg-[#e6ebed]' : 'text-[#4b5963] md:hover:bg-[#f0f2f3]'}`

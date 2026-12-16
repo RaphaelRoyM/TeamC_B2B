@@ -33,8 +33,8 @@ type Auth = {
   user: User | null
   profile: Profile | null
   role: Role
-  isStaff: boolean            // admin or staff
-  approvedDealer: boolean     // can see dealer prices and submit enquiries
+  isStaff: boolean            
+  approvedDealer: boolean     
   loading: boolean
   signOut: () => Promise<void>
 }
@@ -56,15 +56,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => data.subscription.unsubscribe()
   }, [])
 
-  // Load the profile after the user is known (not inside the auth callback).
+
   useEffect(() => {
     if (!user) return
-    setLoading(true) // hold route guards until the profile is known
+    setLoading(true)
     let cancelled = false
     ;(async () => {
       const fresh = await loadProfile(user.id)
       if (cancelled) return
-      const p = fresh ?? readCache(user.id) // offline: fall back to the last known profile
+      const p = fresh ?? readCache(user.id) 
       if (p?.status === 'blocked') { await supabase.auth.signOut(); return }
       if (fresh) { try { localStorage.setItem(CACHE, JSON.stringify({ userId: user.id, profile: fresh })) } catch { /* ignore */ } }
       setProfile(p); setLoading(false)
@@ -82,7 +82,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
 
-// Hides pages from the wrong role. This is a convenience, not security: the database policies protect the data.
 export function RequireRole({ roles, children }: { roles: Role[]; children: ReactNode }) {
   const { role, loading } = useAuth()
   if (loading) return <p className="p-4">Loading…</p>

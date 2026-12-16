@@ -6,7 +6,7 @@ export type Category = { id: string; name: string; slug: string; parent_id: stri
 type Base = {
   id: string; sku: string; name: string; description: string | null; unit: string; price: number
   brand: string | null; categoryId: string | null; category: string | null; stock: number
-  images: string[]; specs: Record<string, string>; datasheetUrl: string | null
+  images: string[]; specs: Record<string, string>; 
 }
 export type CatalogueProduct = Base & { dealerPrice: number | null }
 type Snapshot = { products: Base[]; categories: Category[] }
@@ -27,10 +27,9 @@ const toProduct = (r: Row): Base => ({
   categoryId: r.category_id, category: one<{ name: string }>(r.categories)?.name ?? null,
   stock: one<{ quantity_available: number }>(r.inventory)?.quantity_available ?? 0,
   images: [...(r.product_images ?? [])].sort((a: Row, b: Row) => a.sort_order - b.sort_order).map((i: Row) => i.image_url as string),
-  specs: (r.specifications ?? {}) as Record<string, string>, datasheetUrl: r.datasheet_url,
+  specs: (r.specifications ?? {}) as Record<string, string>,
 })
 
-// Last good catalogue is kept on the device so browsing still works offline. Dealer prices are never cached.
 const CACHE_KEY = 'pb_catalogue_v1'
 let memory: Snapshot | null = null
 let fetchedAt = 0
@@ -41,7 +40,7 @@ const writeCache = (s: Snapshot) => { try { localStorage.setItem(CACHE_KEY, JSON
 async function fetchCatalogue(): Promise<Snapshot> {
   const [p, c] = await Promise.all([
     supabase.from('products')
-      .select('id, sku, name, description, unit, actual_price, specifications, datasheet_url, category_id, brands(name), categories(name), inventory(quantity_available), product_images(image_url, sort_order)')
+      .select('id, sku, name, description, unit, actual_price, specifications, category_id, brands(name), categories(name), inventory(quantity_available), product_images(image_url, sort_order)')
       .eq('status', 'active').order('name').limit(1000),
     supabase.from('categories').select('id, name, slug, parent_id').order('name'),
   ])

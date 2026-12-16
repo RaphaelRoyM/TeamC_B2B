@@ -64,7 +64,7 @@ export default function EnquiryPage() {
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     setError('')
-    // TODO: when offline, save to Dexie and sync on reconnect (Thursday task). For now keep the cart and say so.
+    
     if (!navigator.onLine) return setError("You're offline. Your enquiry is still in the cart. Send it when you're back online.")
     const sendable = lines.filter((l) => l.p).map((l) => ({ product_id: l.p!.id, quantity: l.qty }))
     if (!sendable.length) return setError('None of these products are available any more. Remove them and add others.')
