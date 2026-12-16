@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { Inbox, LayoutDashboard, LogOut, Package, PackagePlus, Users } from 'lucide-react'
+import { Inbox, LayoutDashboard, LogOut, Package, Users } from 'lucide-react'
 import { useAuth } from '../lib/auth'
 
 // Phone: icon bar at the bottom. md and up: left sidebar with labels.

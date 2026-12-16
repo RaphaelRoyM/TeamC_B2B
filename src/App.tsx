@@ -12,7 +12,6 @@ import ProfilePage from './pages/ProfilePage'
 import AdminLayout from './pages/AdminLayout'
 import AdminDashboardPage from './pages/AdminDashboardPage'
 import AdminProductsPage from './pages/AdminProductsPage'
-import AdminAddProductPage from './pages/AdminAddProductPage'
 import AdminDealersPage from './pages/AdminDealersPage'
 import AdminInboxPage from './pages/AdminInboxPage'
 

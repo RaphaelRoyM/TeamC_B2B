@@ -12,6 +12,8 @@
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
     "@tailwindcss/vite": "^4.3.5",
+    "@zxing/browser": "^0.2.1",
+    "@zxing/library": "^0.23.0",
     "dotenv": "^18.0.10",
     "lucide-react": "^1.92.0",
     "react": "^19.3.1",
