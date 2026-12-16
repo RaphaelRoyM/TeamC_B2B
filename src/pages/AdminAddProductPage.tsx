@@ -82,7 +82,7 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
         status: editProduct.status,
       })
       const specEntries = Object.entries(editProduct.specifications ?? {})
-      setSpecs(specEntries.length > 0 ? specEntries.map(([k, v]) => ({ k, v })) : [{ k: '', v: '' }])
+      setSpecs(specEntries.length > 0 ? specEntries.map(([k, v]) => ({ k, v: String(v ?? '') })) : [{ k: '', v: '' }])
       const sorted = [...(editProduct.product_images ?? [])].sort((a, b) => a.sort_order - b.sort_order)
       setExistingImages(sorted)
       setRemovedImageIds([])
@@ -184,7 +184,7 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
     }
 
     const specifications = Object.fromEntries(
-      specs.filter((s) => s.k.trim() && s.v.trim()).map((s) => [s.k.trim(), s.v.trim()])
+      specs.filter((s) => s.k.trim() && String(s.v ?? '').trim()).map((s) => [s.k.trim(), String(s.v ?? '').trim()])
     )
 
     const problems: string[] = []
