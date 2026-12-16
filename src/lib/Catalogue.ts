@@ -30,7 +30,6 @@ const toProduct = (r: Row): Base => ({
   specs: (r.specifications ?? {}) as Record<string, string>, datasheetUrl: r.datasheet_url,
 })
 
-// Last good catalogue is kept on the device so browsing still works offline. Dealer prices are never cached.
 const CACHE_KEY = 'pb_catalogue_v1'
 let memory: Snapshot | null = null
 let fetchedAt = 0

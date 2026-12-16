@@ -24,7 +24,7 @@ export default function LoginPage() {
   const { role } = useAuth()
   const nav = useNavigate()
 
-  // Already signed in: go straight to the right place.
+  
   useEffect(() => { if (role !== 'guest') nav(role === 'admin' || role === 'staff' ? '/admin' : '/', { replace: true }) }, [role, nav])
 
   const validate = () => {
@@ -47,7 +47,7 @@ export default function LoginPage() {
     setBusy(false)
     if (!profile) { await supabase.auth.signOut(); return setErrors({ form: 'Signed in, but no account profile was found. Please contact the distributor.' }) }
     if (profile.status === 'blocked') { await supabase.auth.signOut(); return setErrors({ form: 'This account has been blocked. Please contact the distributor.' }) }
-    nav(profile.role === 'admin' || profile.role === 'staff' ? '/admin' : '/', { replace: true }) // dealer -> catalogue, admin or staff -> inbox
+    nav(profile.role === 'admin' || profile.role === 'staff' ? '/admin' : '/', { replace: true }) 
   }
 
   const fieldClass = (bad?: string) => `${input} mt-1 ${bad ? 'border-[#b3261e]' : ''}`

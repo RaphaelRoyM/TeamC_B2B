@@ -14,7 +14,7 @@ const PAGE = 24
 
 export default function HomePage() {
   const [q, setQ] = useState('')
-  const [cat, setCat] = useState<string | null>(null) // null = all products
+  const [cat, setCat] = useState<string | null>(null) 
   const [sub, setSub] = useState<string | null>(null)
   const [shown, setShown] = useState(PAGE)
   const sentinel = useRef<HTMLDivElement>(null)
@@ -23,7 +23,7 @@ export default function HomePage() {
   const { products, categories, loading, error } = useCatalogue()
   const nav = useNavigate()
   const signedIn = role !== 'guest'
-  const canEnquire = signedIn // the enquiry button shows only after login
+  const canEnquire = signedIn 
 
   const tops = categories.filter((c) => !c.parent_id)
   const subs = cat ? categories.filter((c) => c.parent_id === cat) : []
@@ -55,7 +55,7 @@ export default function HomePage() {
       </div>
 
       <div className="mt-4 flex flex-col gap-3 md:flex-row md:gap-6">
-        {/* Categories: a scrolling row on phones, a vertical list on the left from md up */}
+        
         <nav aria-label="Categories" className="-mx-4 overflow-x-auto px-4 pb-1 md:sticky md:top-4 md:mx-0 md:max-h-[calc(100vh-2rem)] md:w-48 md:shrink-0 md:self-start md:overflow-y-auto md:overflow-x-visible md:px-0 md:pb-0">
           <ul className="flex gap-1 md:flex-col">
             <li className="hidden md:block">
