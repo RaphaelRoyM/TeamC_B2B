@@ -35,10 +35,10 @@ export default function RegisterPage() {
     setBusy(false)
 
     if (err) {
-      // The database trigger rejects a duplicate GSTIN or email while creating the profile.
+
       return setError(/database error/i.test(err.message) ? 'This GSTIN or email is already registered to a shop.' : err.message)
     }
-    // With email confirmation on, Supabase hides duplicates: no error, but an empty identities list.
+  
     if (data.user?.identities?.length === 0) return setError('This email is already registered to a shop. Sign in instead, or use a different email.')
     setDone(true)
   }

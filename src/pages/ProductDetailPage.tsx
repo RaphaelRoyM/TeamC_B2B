@@ -55,7 +55,6 @@ export default function ProductDetailPage() {
                 <tbody>{specs.map(([k, v]) => <tr key={k} className="border-b"><th className="py-2 text-left font-medium">{k}</th><td>{v}</td></tr>)}</tbody>
               </table>
             )}
-            {p.datasheetUrl && <a className="inline-block min-h-11 underline" href={p.datasheetUrl} target="_blank" rel="noreferrer">Download datasheet (PDF)</a>}
           </>
         ) : <p className="text-sm text-[#4b5963]">List price. <Link to="/login" className="underline">Sign in as a dealer</Link> to see stock, specifications and your price.</p>}
 
