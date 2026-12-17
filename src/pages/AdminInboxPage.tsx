@@ -87,6 +87,12 @@ export default function AdminInboxPage() {
     setRows((cur) => cur.map((r) => (r.id === id ? { ...r, status } : r)))
   }
 
+  // The first staff reply after acceptance marks the enquiry as in progress.
+  const afterStaffMessage = async () => {
+    if (!sel || sel.status !== 'accepted') return
+    const { error: err } = await supabase.from('enquiries').update({ status: 'in_progress' }).eq('id', sel.id)
+    if (!err) setRows((cur) => cur.map((r) => (r.id === sel.id ? { ...r, status: 'in_progress' } : r)))
+  }
   return (
     <div className="flex flex-1 flex-col">
       <h1 className="px-4 pb-2 pt-4 text-2xl font-bold text-[#2F4858] md:px-6 md:pt-6">Enquiries</h1>
@@ -163,6 +169,7 @@ export default function AdminInboxPage() {
                   <p className="text-xs font-semibold uppercase tracking-wide text-[#4b5963]">Chat</p>
                   {canChatWith(sel.status) ? (
                     <EnquiryChat enquiryId={sel.id} ownerId={sel.created_by} userId={user.id} status={sel.status} viewer="staff"
+                      onSent={afterStaffMessage}
                       onStatus={(st) => setRows((cur) => cur.map((r) => (r.id === sel.id ? { ...r, status: st } : r)))} />
                   ) : (
                     <p className="rounded-md bg-[#f1f4f5] p-3 text-sm text-[#4b5963]">

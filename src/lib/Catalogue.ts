@@ -4,9 +4,20 @@ import { useAuth } from './auth'
 
 export type Category = { id: string; name: string; slug: string; parent_id: string | null }
 type Base = {
-  id: string; sku: string; barcode: string | null; name: string; description: string | null; unit: string; price: number
-  brand: string | null; categoryId: string | null; category: string | null; stock: number
-  images: string[]; specs: Record<string, string>; 
+  id: string
+  sku: string
+  barcode: string | null
+  name: string
+  description: string | null
+  unit: string
+  price: number
+  dealerDiscountPercentage: number
+  brand: string | null
+  categoryId: string | null
+  category: string | null
+  stock: number
+  images: string[]
+  specs: Record<string, string>
 }
 export type CatalogueProduct = Base & { dealerPrice: number | null }
 type Snapshot = { products: Base[]; categories: Category[] }
@@ -22,15 +33,25 @@ const one = <T,>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ?
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Row = Record<string, any>
 const toProduct = (r: Row): Base => ({
-  id: r.id, sku: r.sku, barcode: r.barcode ?? null, name: r.name, description: r.description, unit: r.unit ?? 'piece', price: Number(r.actual_price),
+  id: r.id,
+  sku: r.sku,
+  barcode: r.barcode ?? null,
+  name: r.name,
+  description: r.description,
+  unit: r.unit ?? 'piece',
+  price: Number(r.actual_price),
+  dealerDiscountPercentage: Number(r.dealer_discount_percentage ?? 0),
   brand: one<{ name: string }>(r.brands)?.name ?? null,
-  categoryId: r.category_id, category: one<{ name: string }>(r.categories)?.name ?? null,
+  categoryId: r.category_id,
+  category: one<{ name: string }>(r.categories)?.name ?? null,
   stock: one<{ quantity_available: number }>(r.inventory)?.quantity_available ?? 0,
-  images: [...(r.product_images ?? [])].sort((a: Row, b: Row) => a.sort_order - b.sort_order).map((i: Row) => i.image_url as string),
+  images: [...(r.product_images ?? [])]
+    .sort((a: Row, b: Row) => a.sort_order - b.sort_order)
+    .map((i: Row) => i.image_url as string),
   specs: (r.specifications ?? {}) as Record<string, string>,
 })
 
-const CACHE_KEY = 'pb_catalogue_v1'
+const CACHE_KEY = 'pb_catalogue_v2'
 let memory: Snapshot | null = null
 let fetchedAt = 0
 let inflight: Promise<Snapshot> | null = null
@@ -40,7 +61,7 @@ const writeCache = (s: Snapshot) => { try { localStorage.setItem(CACHE_KEY, JSON
 async function fetchCatalogue(): Promise<Snapshot> {
   const [p, c] = await Promise.all([
     supabase.from('products')
-      .select('id, sku, barcode, name, description, unit, actual_price, specifications, category_id, brands(name), categories(name), inventory(quantity_available), product_images(image_url, sort_order)')
+      .select('id, sku, barcode, name, description, unit, actual_price, dealer_discount_percentage, specifications, category_id, brands(name), categories(name), inventory(quantity_available), product_images(image_url, sort_order)')
       .eq('status', 'active').order('name').limit(1000),
     supabase.from('categories').select('id, name, slug, parent_id').order('name'),
   ])
@@ -56,7 +77,6 @@ export function useCatalogue() {
   const [snap, setSnap] = useState<Snapshot | null>(() => memory ?? readCache())
   const [loading, setLoading] = useState(!snap)
   const [error, setError] = useState('')
-  const [prices, setPrices] = useState<Record<string, number>>({})
 
   useEffect(() => {
     if (memory && Date.now() - fetchedAt < 60_000) { setLoading(false); return }
@@ -67,15 +87,14 @@ export function useCatalogue() {
     return () => { off = true }
   }, [])
 
-  useEffect(() => {
-    if (!approvedDealer) { setPrices({}); return }
-    let off = false
-    supabase.from('customer_product_prices').select('product_id, dealer_price').then(({ data }) => {
-      if (!off && data) setPrices(Object.fromEntries(data.map((r) => [r.product_id, Number(r.dealer_price)])))
-    })
-    return () => { off = true }
-  }, [approvedDealer])
-
-  const products = useMemo<CatalogueProduct[]>(() => (snap?.products ?? []).map((p) => ({ ...p, dealerPrice: prices[p.id] ?? null })), [snap, prices])
+  const products = useMemo<CatalogueProduct[]>(
+    () => (snap?.products ?? []).map((p) => ({
+      ...p,
+      dealerPrice: approvedDealer
+        ? Number((p.price * (1 - p.dealerDiscountPercentage / 100)).toFixed(2))
+        : null,
+    })),
+    [snap, approvedDealer],
+  )
   return { products, categories: snap?.categories ?? [], loading, error }
 }

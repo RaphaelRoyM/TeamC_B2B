@@ -17,6 +17,7 @@ type Row = {
   name: string
   description: string | null
   actual_price: number
+  dealer_discount_percentage: number
   unit: string
   status: 'active' | 'draft' | 'deleted'
   specifications: Record<string, string>
@@ -209,7 +210,7 @@ export default function AdminProductsPage() {
   const fetchProducts = async () => {
     const { data, error: err } = await supabase
       .from('products')
-      .select('id, sku, barcode, name, description, actual_price, unit, status, specifications, brands(id, name), categories(id, name), inventory(quantity_available), product_images(id, image_url, sort_order)')
+      .select('id, sku, barcode, name, description, actual_price, dealer_discount_percentage, unit, status, specifications, brands(id, name), categories(id, name), inventory(quantity_available), product_images(id, image_url, sort_order)')
       .neq('status', 'deleted')
       .order('created_at', { ascending: false })
       .limit(500)
@@ -257,6 +258,7 @@ export default function AdminProductsPage() {
     brand_id: (one(r.brands) as { id?: string })?.id ?? null,
     unit: r.unit,
     actual_price: r.actual_price,
+    dealer_discount_percentage: r.dealer_discount_percentage ?? 0,
     stock: one(r.inventory)?.quantity_available ?? 0,
     status: r.status,
     specifications: r.specifications ?? {},
@@ -271,6 +273,10 @@ export default function AdminProductsPage() {
     const t = q.trim().toLowerCase()
     return rows.filter((r) => (status === 'all' || r.status === status) && (!t || `${r.name} ${r.sku} ${r.barcode ?? ''}`.toLowerCase().includes(t)))
   }, [rows, q, status])
+
+  const discountedPrice = (price: number, discount: number) => {
+    return price - (price * discount) / 100
+  }
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-4 p-4 md:p-8">
@@ -326,13 +332,14 @@ export default function AdminProductsPage() {
 
       {list.length > 0 && (
         <div className="overflow-x-auto rounded-md bg-white">
-          <table className="w-full min-w-[700px] text-left text-sm">
+          <table className="w-full min-w-[850px] text-left text-sm">
             <thead className="border-b border-[#e6ebed] text-[#4b5963]">
               <tr>
                 <th className="p-3 font-medium">Product</th>
                 <th className="p-3 font-medium">Brand</th>
                 <th className="p-3 font-medium">Category</th>
                 <th className="p-3 text-right font-medium">Price</th>
+                <th className="p-3 text-right font-medium">Dealer Discount</th>
                 <th className="p-3 text-right font-medium">Stock</th>
                 <th className="p-3 font-medium">Status</th>
                 <th className="p-3 font-medium">Actions</th>
@@ -363,6 +370,19 @@ export default function AdminProductsPage() {
                     <td className="p-3">{one(r.brands)?.name ?? '—'}</td>
                     <td className="p-3">{one(r.categories)?.name ?? '—'}</td>
                     <td className="p-3 text-right">{inr(r.actual_price)}</td>
+                    <td className="p-3 text-right">
+                      <div className="font-semibold text-green-700">
+                        {Number(r.dealer_discount_percentage ?? 0)}% OFF
+                      </div>
+                      <div className="text-xs text-gray-500">
+                        {inr(
+                          discountedPrice(
+                            r.actual_price,
+                            Number(r.dealer_discount_percentage ?? 0)
+                          )
+                        )}
+                      </div>
+                    </td>
                     <td className={`p-3 text-right font-semibold ${stock <= LOW_STOCK ? 'text-[#b3261e]' : ''}`}>{stock}</td>
                     <td className="p-3 capitalize">{r.status}</td>
                     <td className="p-3">
