@@ -20,7 +20,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setItems((cur) => qty < 1 ? cur.filter((i) => i.sku !== sku) : cur.map((i) => i.sku === sku ? { ...i, qty } : i))
   const remove = (sku: string) => setItems((cur) => cur.filter((i) => i.sku !== sku))
   return (
-    <Ctx.Provider value={{ dealer, toggleDealer: () => setDealer((d) => !d), items, count: items.reduce((n, i) => n + i.qty, 0), add, setQty, remove, clear: () => setItems([]) }}>
+    <Ctx.Provider value={{ dealer, toggleDealer: () => setDealer((d) => !d), items, count: items.length, add, setQty, remove, clear: () => setItems([]) }}>
       {children}
     </Ctx.Provider>
   )

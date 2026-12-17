@@ -9,6 +9,10 @@ import { inr, useCatalogue } from '../lib/Catalogue'
 import { useStore } from './Store'
 import { db } from '../lib/db'
 import { useOfflineSync } from '../lib/offlineSync'
+import {
+  calculateProductPricing,
+  type QuantityDiscount,
+} from '../lib/pricing'
 import { btnGhost, btnPrimary, input } from '../styles/ui'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -83,6 +87,9 @@ export default function EnquiryPage() {
   const { user, role, approvedDealer } = useAuth()
   const { products } = useCatalogue()
   const { pendingCount, syncing, lastSynced, refreshCount } = useOfflineSync()
+  const [discountRules, setDiscountRules] = useState<
+    Record<string, QuantityDiscount[]>
+  >({})
 
   const [tab, setTab] = useState<'cart' | 'history'>(() => (items.length ? 'cart' : 'history'))
   // Name and phone come from the database; only extra notes are typed
@@ -141,6 +148,57 @@ export default function EnquiryPage() {
       })
   }, [user])
 
+  useEffect(() => {
+    const productIds = [
+      ...new Set(
+        items
+          .map((item) => products.find((p) => p.sku === item.sku)?.id)
+          .filter((id): id is string => !!id)
+      ),
+    ]
+
+    if (!approvedDealer || productIds.length === 0) return
+
+    let cancelled = false
+
+    const loadDiscountRules = async () => {
+      const { data, error } = await supabase
+        .from('product_quantity_discounts')
+        .select('product_id, min_quantity, discount_percentage')
+        .in('product_id', productIds)
+        .order('min_quantity', { ascending: true })
+
+      if (cancelled) return
+
+      if (error) {
+        console.error('Could not load quantity discounts:', error.message)
+        setDiscountRules({})
+        return
+      }
+
+      const grouped: Record<string, QuantityDiscount[]> = {}
+
+      for (const rule of data ?? []) {
+        if (!grouped[rule.product_id]) {
+          grouped[rule.product_id] = []
+        }
+
+        grouped[rule.product_id].push({
+          min_quantity: Number(rule.min_quantity),
+          discount_percentage: Number(rule.discount_percentage),
+        })
+      }
+
+      setDiscountRules(grouped)
+    }
+
+    loadDiscountRules()
+
+    return () => {
+      cancelled = true
+    }
+  }, [items, products, approvedDealer])
+
   const loadHistory = useCallback(async () => {
     if (!user) return
     setHistLoading(true); setHistError('')
@@ -172,9 +230,30 @@ export default function EnquiryPage() {
   // Reload history after offline sync completes
   useEffect(() => { if (lastSynced > 0) loadHistory() }, [lastSynced])
 
-  const lines = items.map((i) => ({ ...i, p: products.find((x) => x.sku === i.sku) }))
-  const unit = (p: NonNullable<(typeof lines)[number]['p']>) => (approvedDealer && p.dealerPrice != null ? p.dealerPrice : p.price)
-  const total = lines.reduce((n, l) => n + (l.p ? unit(l.p) * l.qty : 0), 0)
+  const lines = items.map((i) => {
+    const product = products.find((p) => p.sku === i.sku)
+
+    const pricing = product
+      ? calculateProductPricing(
+          product.price,
+          product.wholesaleDiscountPercentage,
+          i.qty,
+          discountRules[product.id] ?? [],
+          approvedDealer
+        )
+      : null
+
+    return {
+      ...i,
+      p: product,
+      pricing,
+    }
+  })
+
+  const total = lines.reduce(
+    (sum, line) => sum + (line.pricing?.lineTotal ?? 0),
+    0
+  )
   const summary = `Enquiry from ${profile?.name ?? ''}:\n` + lines.filter((l) => l.p).map((l) => `${l.qty} x ${l.p!.name} (${l.sku})`).join('\n')
 
   const submit = async (e: FormEvent) => {
@@ -286,7 +365,31 @@ export default function EnquiryPage() {
               <li key={l.sku} className="flex items-center gap-2 rounded-md bg-white p-3">
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold">{l.p?.name ?? l.sku}</p>
-                  <p className="text-sm text-[#4b5963]">{l.p ? inr(unit(l.p)) : 'No longer available'}</p>
+                  {l.p && l.pricing ? (
+                    <div className="mt-1 space-y-1">
+                      <p className="text-sm text-[#4b5963]">
+                        Wholesale price: {inr(l.pricing.wholesalePrice)}
+                      </p>
+
+                      {approvedDealer && (
+                        <p className="text-xs text-green-700">
+                          Quantity discount: {l.pricing.quantityDiscount}%
+                        </p>
+                      )}
+
+                      <p className="font-semibold">
+                        Unit price: {inr(l.pricing.finalUnitPrice)}
+                      </p>
+
+                      <p className="text-sm font-medium">
+                        Subtotal: {inr(l.pricing.lineTotal)}
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="text-sm text-[#4b5963]">
+                      No longer available
+                    </p>
+                  )}
                 </div>
                 {l.p && (
                   <>

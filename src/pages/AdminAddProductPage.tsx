@@ -10,6 +10,7 @@ const MAX_FILES = 8
 
 type Option = { id: string; name: string; parent_id?: string | null }
 type ExistingImage = { id: string; image_url: string; sort_order: number }
+type StockAction = 'set' | 'add' | 'remove'
 
 const empty = {
   sku: '', barcode: '', name: '', description: '', category_id: '',
@@ -67,7 +68,12 @@ type Props = {
 
 // ── Validation (pure, no DB) ──────────────────────────────────────────────────
 
-function validateFields(f: typeof empty, isEdit: boolean): FieldErrors {
+function validateFields(
+  f: typeof empty,
+  isEdit: boolean,
+  stockAction: StockAction,
+  availableStock: number,
+): FieldErrors {
   const errs: FieldErrors = {}
   const sku = f.sku.trim().toUpperCase()
   if (!isEdit) {
@@ -89,7 +95,12 @@ function validateFields(f: typeof empty, isEdit: boolean): FieldErrors {
     errs.wholesale_discount_percentage = 'Discount must be between 0 and 100.'
   }
   const qty = Number(f.stock)
-  if (!Number.isInteger(qty) || qty < 0) errs.stock = 'Must be a whole number, 0 or more.'
+  const minQty = isEdit && stockAction !== 'set' ? 1 : 0
+  if (f.stock === '' || !Number.isInteger(qty) || qty < minQty) {
+    errs.stock = minQty > 0 ? 'Enter a whole quantity greater than 0.' : 'Must be a whole number, 0 or more.'
+  } else if (isEdit && stockAction === 'remove' && qty > availableStock) {
+    errs.stock = `Cannot remove more than the current stock (${availableStock}).`
+  }
   if (f.brand_id === NEW && !f.new_brand.trim()) errs.new_brand_field = 'Enter the new brand name.'
   return errs
 }
@@ -110,6 +121,7 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
   const [busy, setBusy] = useState(false)
   const [barcodeScannerOpen, setBarcodeScannerOpen] = useState(false)
   const [previews, setPreviews] = useState<string[]>([])
+  const [stockAction, setStockAction] = useState<StockAction>('set')
 
   // ── Auto-lookup state ──────────────────────────────────────────────────────
   // null = not looked up yet, 'looking' = in progress, 'found' = switched to edit, 'not_found' = clean add
@@ -165,7 +177,19 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
   const set = (k: keyof typeof empty) => (e: { target: { value: string } }) => {
     const updated = { ...f, [k]: e.target.value }
     setF(updated)
-    if (touched) setFieldErrors(validateFields(updated, effectiveIsEdit))
+    if (touched) setFieldErrors(validateFields(updated, effectiveIsEdit, stockAction, activeEdit?.stock ?? 0))
+    setSubmitError('')
+  }
+
+  const changeStockAction = (e: { target: { value: string } }) => {
+    const action = e.target.value as StockAction
+    const updated = {
+      ...f,
+      stock: action === 'set' ? String(activeEdit?.stock ?? 0) : '',
+    }
+    setStockAction(action)
+    setF(updated)
+    if (touched) setFieldErrors(validateFields(updated, effectiveIsEdit, action, activeEdit?.stock ?? 0))
     setSubmitError('')
   }
 
@@ -265,7 +289,8 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
     setTouched(true)
 
     // Run field validation
-    const errs = validateFields(f, effectiveIsEdit)
+    const stockActionToApply = stockAction
+    const errs = validateFields(f, effectiveIsEdit, stockActionToApply, activeEdit?.stock ?? 0)
     setFieldErrors(errs)
     if (Object.keys(errs).length > 0) return
 
@@ -356,6 +381,35 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
         }
       }
 
+      let stockAdjustment: { currentStock: number | null; nextStock: number } | null = null
+      if (stockActionToApply !== 'set') {
+        const { data: currentInventory, error: stockReadError } = await supabase
+          .from('inventory')
+          .select('quantity_available')
+          .eq('product_id', activeEdit.id)
+          .maybeSingle()
+
+        if (stockReadError) {
+          setBusy(false)
+          return setSubmitError('Could not load the current stock. Please try again.')
+        }
+
+        const currentStock = Number(currentInventory?.quantity_available ?? 0)
+        if (stockActionToApply === 'remove' && qty > currentStock) {
+          setBusy(false)
+          setFieldErrors((prev) => ({
+            ...prev,
+            stock: `Cannot remove more than the current stock (${currentStock}).`,
+          }))
+          return
+        }
+
+        stockAdjustment = {
+          currentStock: currentInventory ? currentStock : null,
+          nextStock: stockActionToApply === 'add' ? currentStock + qty : currentStock - qty,
+        }
+      }
+
       const { error: uerr } = await supabase
         .from('products')
         .update({
@@ -374,11 +428,31 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
 
       if (uerr) { setBusy(false); return setSubmitError('Could not update the product. Please try again.') }
 
-      const { error: ierr } = await supabase
-        .from('inventory')
-        .update({ quantity_available: qty })
-        .eq('product_id', activeEdit.id)
-      if (ierr) problems.push('the stock quantity')
+      if (stockActionToApply === 'set') {
+        const { error: ierr } = await supabase
+          .from('inventory')
+          .update({ quantity_available: qty })
+          .eq('product_id', activeEdit.id)
+        if (ierr) problems.push('the stock quantity')
+      } else if (stockAdjustment?.currentStock === null) {
+        const { error: ierr } = await supabase
+          .from('inventory')
+          .insert({ product_id: activeEdit.id, quantity_available: stockAdjustment.nextStock })
+        if (ierr) problems.push('the stock quantity')
+      } else if (stockAdjustment) {
+        const { data: updatedInventory, error: ierr } = await supabase
+          .from('inventory')
+          .update({ quantity_available: stockAdjustment.nextStock })
+          .eq('product_id', activeEdit.id)
+          .eq('quantity_available', stockAdjustment.currentStock)
+          .select('product_id')
+          .maybeSingle()
+
+        if (ierr) problems.push('the stock quantity')
+        else if (!updatedInventory) {
+          problems.push('the stock quantity (it changed during this edit; reopen and retry)')
+        }
+      }
 
       for (const imgId of removedImageIds) {
         const img = existingImages.find((x) => x.id === imgId)
@@ -471,7 +545,7 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
         role="dialog"
         aria-modal="true"
         aria-label={effectiveIsEdit ? 'Edit product' : 'Add product'}
-        className="fixed right-0 top-0 z-50 flex h-full w-full max-w-xl flex-col bg-[#f5f7f8] shadow-2xl"
+        className="fixed right-0 top-0 z-50 flex h-full w-full max-w-2xl flex-col bg-[#f5f7f8] shadow-2xl"
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#e6ebed] px-5 py-4">
@@ -501,135 +575,208 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto px-5 py-5">
-          <form id="add-product-form" onSubmit={submit} className="space-y-4">
-
-            {/* SKU + Barcode */}
-            <div className="grid gap-4 md:grid-cols-2">
-              <Field label="SKU *" error={fe.sku}>
-                <input
-                  className={fieldCls(`${input} ${effectiveIsEdit ? 'bg-[#e6ebed] cursor-not-allowed' : ''}`, !!fe.sku)}
-                  value={f.sku}
-                  onChange={set('sku')}
-                  autoCapitalize="characters"
-                  readOnly={effectiveIsEdit}
-                  placeholder="e.g. DRILL001"
-                  onBlur={() => {
-                    // On SKU field blur, look up if not already in edit mode
-                    if (!effectiveIsEdit && f.sku.trim()) {
-                      lookupProduct(f.sku, f.barcode)
-                    }
-                  }}
-                />
-              </Field>
-              <Field label="Barcode" hint="Optional.">
-                <div className="relative">
+        <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-6 sm:py-6">
+          <form id="add-product-form" onSubmit={submit} className="space-y-5">
+            <section className="space-y-4 rounded-xl border border-[#dfe4e6] bg-white p-4 sm:p-5">
+              <div>
+                <h3 className="font-semibold text-[#2F4858]">Product details</h3>
+                <p className="mt-1 text-xs text-[#4b5963]">Identifiers, catalogue information, and visibility.</p>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="SKU *" error={fe.sku}>
                   <input
-                    className={`${input} pr-10`}
-                    value={f.barcode}
-                    onChange={set('barcode')}
-                    inputMode="numeric"
-                    placeholder="Scan or type barcode"
+                    className={fieldCls(`${input} ${effectiveIsEdit ? 'bg-[#e6ebed] cursor-not-allowed' : ''}`, !!fe.sku)}
+                    value={f.sku}
+                    onChange={set('sku')}
+                    autoCapitalize="characters"
+                    readOnly={effectiveIsEdit}
+                    placeholder="e.g. DRILL001"
                     onBlur={() => {
-                      if (!effectiveIsEdit && f.barcode.trim()) {
+                      if (!effectiveIsEdit && f.sku.trim()) {
                         lookupProduct(f.sku, f.barcode)
                       }
                     }}
                   />
-                  <button type="button" onClick={() => setBarcodeScannerOpen(true)}
-                    aria-label="Scan barcode with camera" title="Scan barcode"
-                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-[#4b5963] hover:bg-[#e6ebed] hover:text-[#2F4858] transition-colors">
-                    <ScanLine size={18} aria-hidden />
-                  </button>
+                </Field>
+                <Field label="Barcode" hint="Optional.">
+                  <div className="relative">
+                    <input
+                      className={`${input} pr-10`}
+                      value={f.barcode}
+                      onChange={set('barcode')}
+                      inputMode="numeric"
+                      placeholder="Scan or type barcode"
+                      onBlur={() => {
+                        if (!effectiveIsEdit && f.barcode.trim()) {
+                          lookupProduct(f.sku, f.barcode)
+                        }
+                      }}
+                    />
+                    <button type="button" onClick={() => setBarcodeScannerOpen(true)}
+                      aria-label="Scan barcode with camera" title="Scan barcode"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-[#4b5963] hover:bg-[#e6ebed] hover:text-[#2F4858] transition-colors">
+                      <ScanLine size={18} aria-hidden />
+                    </button>
+                  </div>
+                </Field>
+
+                <div className="sm:col-span-2">
+                  <Field label="Product name *" error={fe.name}>
+                    <input
+                      className={fieldCls(input, !!fe.name)}
+                      value={f.name}
+                      onChange={set('name')}
+                      placeholder="e.g. Cordless Drill"
+                    />
+                  </Field>
                 </div>
-              </Field>
-            </div>
 
-            {/* Name */}
-            <Field label="Product name *" error={fe.name}>
-              <input
-                className={fieldCls(input, !!fe.name)}
-                value={f.name}
-                onChange={set('name')}
-                placeholder="e.g. Cordless Drill"
-              />
-            </Field>
+                <div className="sm:col-span-2">
+                  <Field label="Description">
+                    <textarea
+                      className={`${input} min-h-24 py-2`}
+                      value={f.description}
+                      onChange={set('description')}
+                      placeholder="Add product details or notes"
+                    />
+                  </Field>
+                </div>
 
-            {/* Description */}
-            <Field label="Description">
-              <textarea className={`${input} min-h-24 py-2`} value={f.description} onChange={set('description')} />
-            </Field>
+                <Field label="Category *" error={fe.category_id}>
+                  <select className={fieldCls(input, !!fe.category_id)} value={f.category_id} onChange={set('category_id')}>
+                    <option value="">Choose a category</option>
+                    {categories.map((c) => <option key={c.id} value={c.id}>{categoryLabel(c)}</option>)}
+                  </select>
+                </Field>
+                <Field label="Brand">
+                  <select className={input} value={f.brand_id} onChange={set('brand_id')}>
+                    <option value="">No brand</option>
+                    {brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                    <option value={NEW}>+ New brand…</option>
+                  </select>
+                </Field>
+                {f.brand_id === NEW && (
+                  <div className="sm:col-span-2">
+                    <Field label="New brand name" error={fe.new_brand_field}>
+                      <input className={fieldCls(input, !!fe.new_brand_field)} value={f.new_brand} onChange={set('new_brand')} />
+                    </Field>
+                  </div>
+                )}
+                <Field label="Unit">
+                  <input className={input} value={f.unit} onChange={set('unit')} placeholder="e.g. piece, box" />
+                </Field>
+                <Field label="Status" hint="Draft products are hidden from the catalogue.">
+                  <select className={input} value={f.status} onChange={set('status')}>
+                    <option value="active">Active</option>
+                    <option value="draft">Draft</option>
+                  </select>
+                </Field>
+              </div>
+            </section>
 
-            {/* Category + Brand */}
-            <div className="grid gap-4 md:grid-cols-2">
-              <Field label="Category *" error={fe.category_id}>
-                <select className={fieldCls(input, !!fe.category_id)} value={f.category_id} onChange={set('category_id')}>
-                  <option value="">Choose a category</option>
-                  {categories.map((c) => <option key={c.id} value={c.id}>{categoryLabel(c)}</option>)}
-                </select>
-              </Field>
-              <Field label="Brand">
-                <select className={input} value={f.brand_id} onChange={set('brand_id')}>
-                  <option value="">No brand</option>
-                  {brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-                  <option value={NEW}>+ New brand…</option>
-                </select>
-              </Field>
-            </div>
-            {f.brand_id === NEW && (
-              <Field label="New brand name" error={fe.new_brand_field}>
-                <input className={fieldCls(input, !!fe.new_brand_field)} value={f.new_brand} onChange={set('new_brand')} />
-              </Field>
-            )}
+            <section className="space-y-5 rounded-xl border border-[#dfe4e6] bg-white p-4 sm:p-5">
+              <div>
+                <h3 className="font-semibold text-[#2F4858]">Pricing & inventory</h3>
+                <p className="mt-1 text-xs text-[#4b5963]">Set the list price, wholesale price, and available stock.</p>
+              </div>
 
-            {/* Price + Stock + Unit */}
-            <div className="grid gap-4 md:grid-cols-3">
-              <Field label="List price (₹) *" error={fe.price}>
-                <input type="number" min="0" step="0.01" inputMode="decimal"
-                  className={fieldCls(input, !!fe.price)} value={f.price} onChange={set('price')} />
-              </Field>
-              <Field label="Stock quantity *" error={fe.stock}>
-                <input type="number" min="0" step="1" inputMode="numeric"
-                  className={fieldCls(input, !!fe.stock)} value={f.stock} onChange={set('stock')} />
-              </Field>
-              <Field label="Unit">
-                <input className={input} value={f.unit} onChange={set('unit')} />
-              </Field>
-            </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="List price (₹) *" error={fe.price}>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    className={fieldCls(input, !!fe.price)}
+                    value={f.price}
+                    onChange={set('price')}
+                  />
+                </Field>
+                <Field
+                  label="Wholesale Discount (%)"
+                  hint="Common wholesale discount available to all approved dealers."
+                  error={fe.wholesale_discount_percentage}
+                >
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.01"
+                    className={fieldCls(input, !!fe.wholesale_discount_percentage)}
+                    value={f.wholesale_discount_percentage}
+                    onChange={set('wholesale_discount_percentage')}
+                    placeholder="Enter discount percentage"
+                  />
+                  <p className="mt-2 text-sm font-medium text-[#1d4d2f]">
+                    Wholesale price: ₹
+                    {(
+                      Number(f.price || 0) *
+                      (1 - Number(f.wholesale_discount_percentage || 0) / 100)
+                    ).toLocaleString('en-IN', {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
+                  </p>
+                </Field>
+              </div>
 
-            {/* Wholesale Discount */}
-            <Field
-              label="Wholesale Discount (%)"
-              hint="Common wholesale discount available to all approved dealers."
-              error={fe.wholesale_discount_percentage}
-            >
-              <input
-                type="number"
-                min="0"
-                max="100"
-                step="0.01"
-                className={fieldCls(input, !!fe.wholesale_discount_percentage)}
-                value={f.wholesale_discount_percentage}
-                onChange={set('wholesale_discount_percentage')}
-                placeholder="Enter discount percentage"
-              />
-              <p className="mt-2 text-sm text-[#1d4d2f]">
-                Wholesale price: ₹
-                {(
-                  Number(f.price || 0) *
-                  (1 - Number(f.wholesale_discount_percentage || 0) / 100)
-                ).toLocaleString('en-IN', {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                })}
-              </p>
-            </Field>
+              <div className="space-y-3 border-t border-[#e6ebed] pt-4">
+                <div>
+                  <h4 className="text-sm font-semibold text-[#2F4858]">Inventory</h4>
+                  <p className="mt-1 text-xs text-[#4b5963]">
+                    {effectiveIsEdit
+                      ? `Current stock: ${activeEdit?.stock ?? 0}`
+                      : 'Set the starting quantity for this product.'}
+                  </p>
+                </div>
+                <div className={effectiveIsEdit ? 'grid gap-4 sm:grid-cols-2' : 'max-w-sm'}>
+                  {effectiveIsEdit && (
+                    <label className="block text-sm font-medium">
+                      Stock action
+                      <select
+                        className={`${input} mt-1`}
+                        value={stockAction}
+                        onChange={changeStockAction}
+                        disabled={busy}
+                      >
+                        <option value="set">Set exact stock</option>
+                        <option value="add">Add items</option>
+                        <option value="remove">Remove items</option>
+                      </select>
+                    </label>
+                  )}
+                  <Field
+                    label={stockAction === 'add' ? 'Quantity to add *' : stockAction === 'remove' ? 'Quantity to remove *' : effectiveIsEdit ? 'Stock quantity *' : 'Starting stock *'}
+                    error={fe.stock}
+                  >
+                    <input
+                      type="number"
+                      min={effectiveIsEdit && stockAction !== 'set' ? 1 : 0}
+                      step="1"
+                      inputMode="numeric"
+                      className={fieldCls(input, !!fe.stock)}
+                      value={f.stock}
+                      onChange={set('stock')}
+                      disabled={busy}
+                    />
+                  </Field>
+                </div>
+                {effectiveIsEdit && stockAction !== 'set' && (
+                  <p className="rounded-md bg-[#f1f4f5] px-3 py-2 text-sm text-[#2F4858]">
+                    Stock after this change:{' '}
+                    <span className="font-semibold">
+                      {(activeEdit?.stock ?? 0) + (stockAction === 'add' ? 1 : -1) * Number(f.stock || 0)}
+                    </span>
+                  </p>
+                )}
+              </div>
+            </section>
 
             {/* Specifications */}
-            <fieldset className="space-y-2">
-              <legend className="text-sm font-medium">Specifications</legend>
+            <fieldset className="space-y-3 rounded-xl border border-[#dfe4e6] bg-white p-4 sm:p-5">
+              <legend className="px-1 text-sm font-semibold text-[#2F4858]">Specifications</legend>
               {specs.map((s, i) => (
-                <div key={i} className="flex gap-2">
+                <div key={i} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-start gap-2">
                   <input aria-label={`Specification name ${i + 1}`} placeholder="e.g. Voltage"
                     className={input} value={s.k}
                     onChange={(e) => setSpecs(specs.map((x, j) => j === i ? { ...x, k: e.target.value } : x))} />
@@ -648,8 +795,8 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
             </fieldset>
 
             {/* Images */}
-            <fieldset>
-              <legend className="text-sm font-medium">
+            <fieldset className="space-y-3 rounded-xl border border-[#dfe4e6] bg-white p-4 sm:p-5">
+              <legend className="px-1 text-sm font-semibold text-[#2F4858]">
                 Images <span className="font-normal text-[#4b5963]">({totalImages} of {MAX_FILES})</span>
               </legend>
               <p className="mt-1 text-xs text-[#4b5963]">JPG, PNG or WebP, up to 5 MB each. The first image is the main one.</p>
@@ -712,14 +859,6 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
                   onChange={(e) => { addFiles(e.target.files); e.target.value = '' }} />
               </label>
             </fieldset>
-
-            {/* Status */}
-            <Field label="Status" hint="Draft products are hidden from the catalogue.">
-              <select className={input} value={f.status} onChange={set('status')}>
-                <option value="active">Active</option>
-                <option value="draft">Draft</option>
-              </select>
-            </Field>
 
             {/* Non-field errors */}
             {submitError && <p role="alert" className="text-sm text-[#b3261e]">{submitError}</p>}
