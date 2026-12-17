@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronDown, Loader2, Minus, Plus, RefreshCw, Trash2, WifiOff } from 'lucide-react'
 import { v4 as uuidv4 } from 'uuid'
@@ -16,11 +16,11 @@ import { btnGhost, btnPrimary, input } from '../styles/ui'
 type Status = 'new' | 'in_progress' | 'accepted' | 'rejected' | 'closed'
 
 const statusInfo: Record<Status, { text: string; cls: string }> = {
-  new:         { text: 'Sent',     cls: 'bg-[#F2B705] text-[#1F2A33]' },
+  new:         { text: 'Sent',        cls: 'bg-[#F2B705] text-[#1F2A33]' },
   in_progress: { text: 'In progress', cls: 'bg-[#dbe7f3] text-[#1d3d5f]' },
-  accepted:    { text: 'Accepted', cls: 'bg-[#cfe3d6] text-[#1d4d2f]' },
-  rejected:    { text: 'Rejected', cls: 'bg-[#f3d4d1] text-[#8a1c14]' },
-  closed:      { text: 'Closed',   cls: 'bg-[#dfe4e6] text-[#4b5963]' },
+  accepted:    { text: 'Accepted',    cls: 'bg-[#cfe3d6] text-[#1d4d2f]' },
+  rejected:    { text: 'Rejected',    cls: 'bg-[#f3d4d1] text-[#8a1c14]' },
+  closed:      { text: 'Closed',      cls: 'bg-[#dfe4e6] text-[#4b5963]' },
 }
 
 const canChatWith = (s: Status) => s === 'in_progress' || s === 'accepted'
@@ -44,6 +44,38 @@ function friendly(message: string) {
   return 'Could not send the enquiry. Please try again.'
 }
 
+// ── Quantity input: type a number, applied on blur / Enter ────────────────────
+
+const MAX_QTY = 9999
+
+function QtyInput({ value, label, onCommit }: { value: number; label: string; onCommit: (n: number) => void }) {
+  const [draft, setDraft] = useState(String(value))
+  useEffect(() => { setDraft(String(value)) }, [value])
+
+  // Returns the applied quantity, or null if the text isn't a number yet
+  const apply = (raw: string): number | null => {
+    const n = parseInt(raw, 10)
+    if (Number.isNaN(n)) return null
+    const v = Math.min(MAX_QTY, Math.max(1, n))
+    if (v !== value) onCommit(v)
+    return v
+  }
+
+  return (
+    <input
+      type="number" inputMode="numeric" min={1} max={MAX_QTY} step={1}
+      aria-label={label}
+      value={draft}
+      onFocus={(e) => e.target.select()}
+      onChange={(e) => { setDraft(e.target.value); apply(e.target.value) }}
+      onBlur={() => setDraft(String(apply(draft) ?? value))}
+      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); (e.target as HTMLInputElement).blur() } }}
+      style={{ width: 64 }}
+      className={`${input} px-1 text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
+    />
+  )
+}
+
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export default function EnquiryPage() {
@@ -53,8 +85,7 @@ export default function EnquiryPage() {
   const { pendingCount, syncing, lastSynced, refreshCount } = useOfflineSync()
 
   const [tab, setTab] = useState<'cart' | 'history'>(() => (items.length ? 'cart' : 'history'))
-
-  // Coworker's profile-based form — name and phone fetched from DB, only extra notes entered manually
+  // Name and phone come from the database; only extra notes are typed
   const [extraNotes, setExtraNotes] = useState('')
   const [profile, setProfile] = useState<{ name: string; phone: string } | null>(null)
   const [profileError, setProfileError] = useState('')
@@ -67,6 +98,34 @@ export default function EnquiryPage() {
   const [histError, setHistError] = useState('')
   const [histLoading, setHistLoading] = useState(false)
   const [openId, setOpenId] = useState<string | null>(null)
+
+  // History filter + sort
+  const [statusFilter, setStatusFilter] = useState<Status | 'all'>('all')
+  const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'open'>('newest')
+
+  const statusCounts = useMemo(() => {
+    const c: Partial<Record<Status, number>> = {}
+    history?.forEach((h) => { c[h.status] = (c[h.status] ?? 0) + 1 })
+    return c
+  }, [history])
+
+  const visible = useMemo(() => {
+    if (!history) return null
+    // "Open first": active enquiries on top, closed ones last
+    const rank: Record<Status, number> = { new: 0, in_progress: 1, accepted: 1, rejected: 2, closed: 3 }
+    const t = (iso: string) => Date.parse(iso)
+    return history
+      .filter((h) => statusFilter === 'all' || h.status === statusFilter)
+      .sort((a, b) =>
+        sortBy === 'oldest' ? t(a.created_at) - t(b.created_at)
+        : sortBy === 'open' ? (rank[a.status] ?? 0) - (rank[b.status] ?? 0) || t(b.created_at) - t(a.created_at)
+        : t(b.created_at) - t(a.created_at))
+  }, [history, statusFilter, sortBy])
+
+  const chips: { key: Status | 'all'; text: string; n: number }[] = [
+    { key: 'all', text: 'All', n: history?.length ?? 0 },
+    ...(Object.keys(statusInfo) as Status[]).map((s) => ({ key: s, text: statusInfo[s].text, n: statusCounts[s] ?? 0 })),
+  ]
 
   // Load dealer profile (name + phone) from DB
   useEffect(() => {
@@ -96,9 +155,11 @@ export default function EnquiryPage() {
   }, [user])
 
   useEffect(() => { loadHistory() }, [loadHistory])
+
+  // Live status changes from the admin
   useEffect(() => {
     if (!user) return
-    const ch = supabase.channel(`my-enquiries-${user.id}`)
+    const ch = supabase.channel(`my-enquiries-${user.id}-${crypto.randomUUID()}`)
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'enquiries', filter: `created_by=eq.${user.id}` },
         (p) => {
           const n = p.new as { id: string; status: Status }
@@ -107,6 +168,7 @@ export default function EnquiryPage() {
       .subscribe()
     return () => { supabase.removeChannel(ch) }
   }, [user])
+
   // Reload history after offline sync completes
   useEffect(() => { if (lastSynced > 0) loadHistory() }, [lastSynced])
 
@@ -128,7 +190,7 @@ export default function EnquiryPage() {
       extraNotes.trim() && extraNotes.trim(),
     ].filter(Boolean).join('\n')
 
-    // ── Offline path — save to Dexie ─────────────────────────────────────────
+    // ── Offline path: save locally ────────────────────────────────────────────
     if (!navigator.onLine) {
       const id = uuidv4()
       await db.offline_enquiries.add({
@@ -146,7 +208,7 @@ export default function EnquiryPage() {
       return
     }
 
-    // ── Online path — submit to Supabase ──────────────────────────────────────
+    // ── Online path: submit to Supabase ───────────────────────────────────────
     setBusy(true)
     const { data, error: err } = await supabase.rpc('submit_enquiry', { p_items: sendable, p_notes: notes })
     setBusy(false)
@@ -228,9 +290,9 @@ export default function EnquiryPage() {
                 </div>
                 {l.p && (
                   <>
-                    <button type="button" className={btnGhost} aria-label="Decrease quantity" onClick={() => setQty(l.sku, l.qty - 1)}><Minus size={18} aria-hidden /></button>
-                    <span className="w-6 text-center">{l.qty}</span>
-                    <button type="button" className={btnGhost} aria-label="Increase quantity" onClick={() => setQty(l.sku, l.qty + 1)}><Plus size={18} aria-hidden /></button>
+                  <button type="button" className={btnGhost} aria-label="Decrease quantity" onClick={() => setQty(l.sku, l.qty - 1)}><Minus size={18} aria-hidden /></button>
+                    <QtyInput value={l.qty} label={`Quantity for ${l.p.name}`} onCommit={(n) => setQty(l.sku, n)} />
+                    <button type="button" className={btnGhost} aria-label="Increase quantity" onClick={() => setQty(l.sku, Math.min(MAX_QTY, l.qty + 1))}><Plus size={18} aria-hidden /></button>
                   </>
                 )}
                 <button type="button" className={btnGhost} aria-label={`Remove ${l.p?.name ?? l.sku}`} onClick={() => remove(l.sku)}><Trash2 size={18} aria-hidden /></button>
@@ -241,10 +303,10 @@ export default function EnquiryPage() {
             </li>
           </ul>
 
-          {/* Profile info — pre-filled from DB, read-only */}
+          {/* Profile info: from the database, read-only */}
           {profileError && <p className="text-sm text-[#b3261e]">{profileError}</p>}
           {profile && (
-            <div className="rounded-md bg-white p-3 text-sm space-y-1">
+            <div className="space-y-1 rounded-md bg-white p-3 text-sm">
               <p className="font-medium text-[#2F4858]">Submitting as</p>
               <p>{profile.name}{profile.phone && ` · ${profile.phone}`}</p>
             </div>
@@ -284,12 +346,34 @@ export default function EnquiryPage() {
             <p className="text-sm text-[#4b5963]">Your sent enquiries. Chat opens once an enquiry is accepted.</p>
             <button type="button" className={btnGhost} aria-label="Refresh enquiries" onClick={loadHistory}><RefreshCw size={18} aria-hidden /></button>
           </div>
+
+          {/* Filter + sort */}
+          {history && history.length > 0 && (
+            <div className="space-y-2">
+              <div className="flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Filter by status">
+                {chips.filter((c) => c.key === 'all' || c.n > 0 || statusFilter === c.key).map((c) => {
+                  const on = statusFilter === c.key
+                  return (
+                    <button key={c.key} type="button" aria-pressed={on} onClick={() => setStatusFilter(c.key)}
+                      className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2F4858] ${
+                        on ? 'border-[#2F4858] bg-[#2F4858] text-white' : 'border-[#c9d0d3] bg-white text-[#1F2A33] hover:bg-[#e6ebed]'}`}>
+                      {c.text}
+                      <span className={`text-xs ${on ? 'text-white/70' : 'text-[#4b5963]'}`}>{c.n}</span>
+                    </button>
+                  )
+                })}
+              </div>
+
+            </div>
+          )}
+
           {histError && <p role="alert" className="text-sm text-[#b3261e]">{histError}</p>}
           {histLoading && !history && <p>Loading…</p>}
           {history && history.length === 0 && !histError && <p className="text-[#4b5963]">You haven't sent any enquiries yet.</p>}
+          {history && history.length > 0 && visible?.length === 0 && <p className="text-[#4b5963]">No enquiries with this status.</p>}
 
           <ul className="space-y-3">
-            {history?.map((h) => {
+            {visible?.map((h) => {
               const sum = h.enquiry_items.reduce((n, i) => n + i.unit_price_snapshot * i.requested_qty, 0)
               const open = openId === h.id
               const st = statusInfo[h.status] ?? statusInfo.new
@@ -319,6 +403,7 @@ export default function EnquiryPage() {
                         ))}
                         <li className="flex justify-between py-2 font-bold"><span>Total</span><span>{inr(sum)}</span></li>
                       </ul>
+
                       {h.notes && (
                         <div className="rounded-md bg-[#f1f4f5] p-3">
                           <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#4b5963]">Your notes</p>
@@ -337,7 +422,6 @@ export default function EnquiryPage() {
                             />
                           ) : (
                             <p className="rounded-md bg-[#f1f4f5] p-3 text-sm text-[#4b5963]">
-                              
                               {chatNote[h.status as keyof typeof chatNote] ?? 'Chat is not available for this enquiry.'}
                             </p>
                           )}

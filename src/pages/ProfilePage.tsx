@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { LogOut } from 'lucide-react'
+import { KeyRound, LogOut, Pencil } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
-import { btnGhost } from '../styles/ui'
+import { btnGhost, btnPrimary, input } from '../styles/ui'
 
 const head = { count: 'exact' as const, head: true }
 const date = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { dateStyle: 'medium' })
@@ -24,6 +24,19 @@ export default function ProfilePage() {
   const [d, setD] = useState<Details | null>(null)
   const [counts, setCounts] = useState<{ all: number; open: number } | null>(null)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+
+  // Edit profile
+  const [editing, setEditing] = useState(false)
+  const [form, setForm] = useState({ name: '', phone: '' })
+  const [saving, setSaving] = useState(false)
+  const [formError, setFormError] = useState('')
+
+  // Change password
+  const [pwOpen, setPwOpen] = useState(false)
+  const [pw, setPw] = useState({ current: '', next: '', confirm: '' })
+  const [pwBusy, setPwBusy] = useState(false)
+  const [pwError, setPwError] = useState('')
 
   useEffect(() => {
     if (!user) return
@@ -31,13 +44,53 @@ export default function ProfilePage() {
       const [p, all, open] = await Promise.all([
         supabase.from('profiles').select('name, email, phone, created_at, customers(shop_name, gstin, approval_status)').eq('id', user.id).single(),
         supabase.from('enquiries').select('id', head).eq('created_by', user.id),
-        supabase.from('enquiries').select('id', head).eq('created_by', user.id).neq('status', 'closed'),
+        supabase.from('enquiries').select('id', head).eq('created_by', user.id).not('status', 'in', '(closed,rejected)'),
       ])
       if (p.error) return setError(navigator.onLine ? 'Could not load your profile. Please try again.' : "You're offline. Connect to the internet to see your profile.")
       setD(p.data as unknown as Details)
       setCounts({ all: all.count ?? 0, open: open.count ?? 0 })
     })()
   }, [user])
+
+  const startEdit = () => {
+    setForm({ name: d?.name ?? '', phone: d?.phone ?? '' })
+    setFormError(''); setNotice(''); setEditing(true)
+  }
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!user || !d) return
+    const name = form.name.trim()
+    const phone = form.phone.trim()
+    if (!name) return setFormError('Name is required.')
+    if (phone && !/^\+?[0-9\s-]{10,15}$/.test(phone)) return setFormError('Enter a valid phone number (10 to 15 digits).')
+    if (!navigator.onLine) return setFormError("You're offline. Connect to the internet to save changes.")
+    setSaving(true); setFormError('')
+    const { error: err } = await supabase.from('profiles').update({ name, phone: phone || null }).eq('id', user.id)
+    setSaving(false)
+    if (err) return setFormError('Could not save your changes. Please try again.')
+    setD({ ...d, name, phone: phone || null })
+    setEditing(false); setNotice('Profile updated.')
+  }
+
+  const changePassword = async (e: FormEvent) => {
+    e.preventDefault()
+    const email = user?.email ?? d?.email
+    if (!email) return
+    if (pw.next.length < 8) return setPwError('New password must be at least 8 characters.')
+    if (pw.next !== pw.confirm) return setPwError('The new passwords do not match.')
+    if (pw.next === pw.current) return setPwError('The new password must be different from the current one.')
+    if (!navigator.onLine) return setPwError("You're offline. Connect to the internet to change your password.")
+    setPwBusy(true); setPwError('')
+    // Confirm the current password before changing it
+    const { error: checkErr } = await supabase.auth.signInWithPassword({ email, password: pw.current })
+    if (checkErr) { setPwBusy(false); return setPwError('Your current password is incorrect.') }
+    const { error: err } = await supabase.auth.updateUser({ password: pw.next })
+    setPwBusy(false)
+    if (err) return setPwError(err.message || 'Could not change your password. Please try again.')
+    setPw({ current: '', next: '', confirm: '' })
+    setPwOpen(false); setNotice('Password changed.')
+  }
 
   const shop = Array.isArray(d?.customers) ? d?.customers[0] : d?.customers
   const row = (label: string, value: string | null | undefined) => (
@@ -54,6 +107,7 @@ export default function ProfilePage() {
       </div>
 
       {error && <p role="alert" className="text-sm text-[#b3261e]">{error}</p>}
+      {notice && <p role="status" className="rounded-md bg-[#cfe3d6] px-3 py-2 text-sm text-[#1d4d2f]">{notice}</p>}
       {!d && !error && <p>Loading…</p>}
 
       {d && (
@@ -69,9 +123,71 @@ export default function ProfilePage() {
             </section>
           )}
 
+          {/* Contact: view or edit */}
           <section className="rounded-md bg-white p-4">
-            <h2 className="mb-1 text-lg font-bold">Contact</h2>
-            <dl>{row('Name', d.name)}{row('Email', d.email)}{row('Phone', d.phone)}{row('Member since', date(d.created_at))}</dl>
+            <div className="mb-1 flex items-center justify-between gap-3">
+              <h2 className="text-lg font-bold">Contact</h2>
+              {!editing && (
+                <button type="button" className={btnGhost} onClick={startEdit}>
+                  <Pencil size={16} aria-hidden /><span className="ml-2 text-sm">Edit</span>
+                </button>
+              )}
+            </div>
+
+            {!editing ? (
+              <dl>{row('Name', d.name)}{row('Email', d.email)}{row('Phone', d.phone)}{row('Member since', date(d.created_at))}</dl>
+            ) : (
+              <form onSubmit={save} className="space-y-3">
+                <label className="block text-sm font-medium">Name
+                  <input required maxLength={100} autoComplete="name" className={`${input} mt-1`} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+                </label>
+                <label className="block text-sm font-medium">Phone
+                  <input type="tel" autoComplete="tel" className={`${input} mt-1`} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+                </label>
+                <label className="block text-sm font-medium">Email
+                  <input readOnly aria-readonly="true" className={`${input} mt-1 cursor-not-allowed bg-[#f1f4f5] text-[#4b5963]`} value={d.email} />
+                  <span className="mt-1 block text-xs font-normal text-[#4b5963]">Email can't be changed here.</span>
+                </label>
+                {formError && <p role="alert" className="text-sm text-[#b3261e]">{formError}</p>}
+                <div className="flex gap-2">
+                  <button type="submit" className={`${btnPrimary} flex-1 disabled:opacity-60`} disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</button>
+                  <button type="button" className={`${btnGhost} flex-1`} disabled={saving} onClick={() => setEditing(false)}>Cancel</button>
+                </div>
+              </form>
+            )}
+          </section>
+
+          {/* Password */}
+          <section className="rounded-md bg-white p-4">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-lg font-bold">Password</h2>
+              {!pwOpen && (
+                <button type="button" className={btnGhost} onClick={() => { setPwOpen(true); setPwError(''); setNotice('') }}>
+                  <KeyRound size={16} aria-hidden /><span className="ml-2 text-sm">Change password</span>
+                </button>
+              )}
+            </div>
+
+            {pwOpen && (
+              <form onSubmit={changePassword} className="mt-3 space-y-3">
+                <label className="block text-sm font-medium">Current password
+                  <input required type="password" autoComplete="current-password" className={`${input} mt-1`} value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} />
+                </label>
+                <label className="block text-sm font-medium">New password
+                  <input required type="password" autoComplete="new-password" minLength={8} className={`${input} mt-1`} value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} />
+                  <span className="mt-1 block text-xs font-normal text-[#4b5963]">At least 8 characters.</span>
+                </label>
+                <label className="block text-sm font-medium">Confirm new password
+                  <input required type="password" autoComplete="new-password" className={`${input} mt-1`} value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} />
+                </label>
+                {pwError && <p role="alert" className="text-sm text-[#b3261e]">{pwError}</p>}
+                <div className="flex gap-2">
+                  <button type="submit" className={`${btnPrimary} flex-1 disabled:opacity-60`} disabled={pwBusy}>{pwBusy ? 'Updating…' : 'Update password'}</button>
+                  <button type="button" className={`${btnGhost} flex-1`} disabled={pwBusy}
+                    onClick={() => { setPwOpen(false); setPw({ current: '', next: '', confirm: '' }); setPwError('') }}>Cancel</button>
+                </div>
+              </form>
+            )}
           </section>
 
           {counts && role === 'dealer' && (
