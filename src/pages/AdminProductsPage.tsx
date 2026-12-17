@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ChevronLeft, ChevronRight, PackagePlus, Pencil, Search, ScanLine, Trash2, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, FileSpreadsheet, PackagePlus, Pencil, Search, ScanLine, Trash2, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { btnGhost, btnPrimary, input } from '../styles/ui'
 import AddProductPanel, { type EditProductData } from './AdminAddProductPage'
 import BarcodeScanner from '../components/BarcodeScanner'
+import CsvUploadPanel from '../components/CsvUploadPanel'
 
 const LOW_STOCK = 10
 const inr = (n: number) => '₹' + Number(n).toLocaleString('en-IN')
@@ -203,6 +204,7 @@ export default function AdminProductsPage() {
   const [deleteBusy, setDeleteBusy] = useState(false)
   const [notice, setNotice] = useState<{ text: string; type: 'success' | 'warning' } | null>(null)
   const [scannerOpen, setScannerOpen] = useState(false)
+  const [csvPanelOpen, setCsvPanelOpen] = useState(false)
 
   const fetchProducts = async () => {
     const { data, error: err } = await supabase
@@ -276,9 +278,14 @@ export default function AdminProductsPage() {
         <h1 className="text-2xl font-bold text-[#2F4858]">
           Products <span className="text-base font-normal text-[#4b5963]">({list.length})</span>
         </h1>
-        <button onClick={() => { setNotice(null); setPanelProduct(null) }} className={btnPrimary}>
-          <PackagePlus size={20} aria-hidden className="mr-2" />Add product
-        </button>
+        <div className="flex gap-2">
+          <button onClick={() => setCsvPanelOpen(true)} className={btnGhost}>
+            <FileSpreadsheet size={20} aria-hidden className="mr-2" />Import CSV
+          </button>
+          <button onClick={() => { setNotice(null); setPanelProduct(null) }} className={btnPrimary}>
+            <PackagePlus size={20} aria-hidden className="mr-2" />Add product
+          </button>
+        </div>
       </div>
 
       {notice && (
@@ -402,6 +409,18 @@ export default function AdminProductsPage() {
         <BarcodeScanner
           onScanned={(value) => { setQ(value); setScannerOpen(false) }}
           onClose={() => setScannerOpen(false)}
+        />
+      )}
+
+      {/* CSV import panel */}
+      {csvPanelOpen && (
+        <CsvUploadPanel
+          onClose={() => setCsvPanelOpen(false)}
+          onImported={(count) => {
+            setCsvPanelOpen(false)
+            setNotice({ text: `${count} product(s) imported successfully.`, type: 'success' })
+            fetchProducts()
+          }}
         />
       )}
 

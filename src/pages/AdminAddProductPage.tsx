@@ -9,8 +9,6 @@ const MAX_IMAGE = 5 * 1024 * 1024
 const MAX_FILES = 8
 
 type Option = { id: string; name: string; parent_id?: string | null }
-
-// Existing image row from the DB (edit mode)
 type ExistingImage = { id: string; image_url: string; sort_order: number }
 
 const empty = {
@@ -19,12 +17,29 @@ const empty = {
   status: 'active',
 }
 
-const Field = ({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) => (
-  <label className="block text-sm font-medium">{label}
+type FieldErrors = Partial<Record<keyof typeof empty | 'new_brand_field', string>>
+
+// ── Field component with per-field error ──────────────────────────────────────
+
+const Field = ({
+  label, hint, error, children,
+}: {
+  label: string; hint?: string; error?: string; children: ReactNode
+}) => (
+  <label className="block text-sm font-medium">
+    {label}
     <div className="mt-1">{children}</div>
-    {hint && <span className="mt-1 block text-xs font-normal text-[#4b5963]">{hint}</span>}
+    {error
+      ? <span className="mt-1 block text-xs font-normal text-[#b3261e]">{error}</span>
+      : hint
+      ? <span className="mt-1 block text-xs font-normal text-[#4b5963]">{hint}</span>
+      : null}
   </label>
 )
+
+// Red border helper
+const fieldCls = (base: string, hasError?: boolean) =>
+  `${base} ${hasError ? 'border-[#b3261e] bg-[#fff5f5]' : ''}`
 
 export type EditProductData = {
   id: string
@@ -48,27 +63,57 @@ type Props = {
   editProduct?: EditProductData | null
 }
 
+// ── Validation (pure, no DB) ──────────────────────────────────────────────────
+
+function validateFields(f: typeof empty, isEdit: boolean): FieldErrors {
+  const errs: FieldErrors = {}
+  const sku = f.sku.trim().toUpperCase()
+  if (!isEdit) {
+    if (!sku) errs.sku = 'SKU is required.'
+    else if (!/^[A-Z0-9][A-Z0-9._-]*$/.test(sku))
+      errs.sku = 'Letters, numbers, dots, dashes and underscores only. No spaces.'
+  }
+  if (!f.name.trim()) errs.name = 'Product name is required.'
+  if (!f.category_id) errs.category_id = 'Choose a category.'
+  const price = Number(f.price)
+  if (f.price === '' || isNaN(price) || price < 0) errs.price = 'Enter a valid price (0 or more).'
+  const qty = Number(f.stock)
+  if (!Number.isInteger(qty) || qty < 0) errs.stock = 'Must be a whole number, 0 or more.'
+  if (f.brand_id === NEW && !f.new_brand.trim()) errs.new_brand_field = 'Enter the new brand name.'
+  return errs
+}
+
+// ── Component ─────────────────────────────────────────────────────────────────
+
 export default function AddProductPanel({ onClose, onAdded, editProduct }: Props) {
   const isEdit = !!editProduct
 
   const [f, setF] = useState(empty)
   const [specs, setSpecs] = useState([{ k: '', v: '' }])
-  const [files, setFiles] = useState<File[]>([])                     // new files to upload
-  const [existingImages, setExistingImages] = useState<ExistingImage[]>([])  // existing DB images
-  const [removedImageIds, setRemovedImageIds] = useState<string[]>() // existing images marked for removal
+  const [files, setFiles] = useState<File[]>([])
+  const [existingImages, setExistingImages] = useState<ExistingImage[]>([])
+  const [removedImageIds, setRemovedImageIds] = useState<string[]>([])
   const [categories, setCategories] = useState<Option[]>([])
   const [brands, setBrands] = useState<Option[]>([])
-  const [error, setError] = useState('')
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
+  const [submitError, setSubmitError] = useState('')  // non-field errors (duplicate, network)
+  const [touched, setTouched] = useState(false)       // only show field errors after first submit attempt
   const [busy, setBusy] = useState(false)
   const [barcodeScannerOpen, setBarcodeScannerOpen] = useState(false)
   const [previews, setPreviews] = useState<string[]>([])
 
-  const set = (k: keyof typeof empty) => (e: { target: { value: string } }) => setF(prev => ({ ...prev, [k]: e.target.value }))
+  // Update a field and re-validate if the form has been touched
+  const set = (k: keyof typeof empty) => (e: { target: { value: string } }) => {
+    const updated = { ...f, [k]: e.target.value }
+    setF(updated)
+    if (touched) setFieldErrors(validateFields(updated, isEdit))
+    setSubmitError('')
+  }
 
-  // Pre-fill form when editing
+  // Pre-fill when editing
   useEffect(() => {
     if (editProduct) {
-      setF({
+      const filled = {
         sku: editProduct.sku,
         barcode: editProduct.barcode ?? '',
         name: editProduct.name,
@@ -80,7 +125,8 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
         price: String(editProduct.actual_price),
         stock: String(editProduct.stock),
         status: editProduct.status,
-      })
+      }
+      setF(filled)
       const specEntries = Object.entries(editProduct.specifications ?? {})
       setSpecs(specEntries.length > 0 ? specEntries.map(([k, v]) => ({ k, v: String(v ?? '') })) : [{ k: '', v: '' }])
       const sorted = [...(editProduct.product_images ?? [])].sort((a, b) => a.sort_order - b.sort_order)
@@ -94,6 +140,9 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
       setRemovedImageIds([])
       setFiles([])
     }
+    setFieldErrors({})
+    setSubmitError('')
+    setTouched(false)
   }, [editProduct])
 
   // Object URLs for new file previews
@@ -110,7 +159,7 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
         supabase.from('categories').select('id, name, parent_id').order('name'),
         supabase.from('brands').select('id, name').order('name'),
       ])
-      if (c.error || b.error) return setError('Could not load categories and brands. Check your connection and reload.')
+      if (c.error || b.error) return setSubmitError('Could not load categories and brands. Check your connection and reload.')
       setCategories(c.data ?? [])
       setBrands(b.data ?? [])
     })()
@@ -127,70 +176,126 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
     const images = incoming.filter((x) => x.type.startsWith('image/'))
     const sized = images.filter((x) => x.size <= MAX_IMAGE)
     const fresh = sized.filter((x) => !files.some((o) => o.name === x.name && o.size === x.size && o.lastModified === x.lastModified))
-    const totalExisting = existingImages.length - (removedImageIds?.length ?? 0)
+    const totalExisting = existingImages.length - removedImageIds.length
     const room = MAX_FILES - files.length - totalExisting
     setFiles([...files, ...fresh.slice(0, room)])
     const notes: string[] = []
     if (images.length < incoming.length) notes.push(`${incoming.length - images.length} file(s) skipped — not images`)
     if (sized.length < images.length) notes.push(`${images.length - sized.length} image(s) skipped — over 5 MB`)
     if (fresh.length > room) notes.push(`Only ${MAX_FILES} images allowed per product`)
-    setError(notes.length ? notes.join('. ') + '.' : '')
+    if (notes.length) setSubmitError(notes.join('. ') + '.')
   }
 
   const makeNewMain = (i: number) => setFiles([files[i], ...files.filter((_, j) => j !== i)])
   const removeNewFile = (i: number) => setFiles(files.filter((_, j) => j !== i))
-
-  const removeExistingImage = (id: string) =>
-    setRemovedImageIds((prev) => [...(prev ?? []), id])
-
+  const removeExistingImage = (id: string) => setRemovedImageIds((prev) => [...prev, id])
   const makeExistingMain = (id: string) => {
     const img = existingImages.find((x) => x.id === id)
     if (!img) return
     setExistingImages([img, ...existingImages.filter((x) => x.id !== id)])
   }
 
-  const totalImages =
-    existingImages.filter((x) => !(removedImageIds ?? []).includes(x.id)).length + files.length
+  const totalImages = existingImages.filter((x) => !removedImageIds.includes(x.id)).length + files.length
 
   // ── Submit ────────────────────────────────────────────────────────────────
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    setError('')
-    const sku = f.sku.trim().toUpperCase()
-    const price = Number(f.price)
-    const qty = Number(f.stock)
-    if (!/^[A-Z0-9][A-Z0-9._-]*$/.test(sku)) return setError('SKU can use letters, numbers, dots, dashes and underscores, with no spaces.')
-    if (!f.category_id) return setError('Choose a category.')
-    if (f.price === '' || !(price >= 0)) return setError('Enter a valid list price.')
-    if (!Number.isInteger(qty) || qty < 0) return setError('Stock must be a whole number, 0 or more.')
-    if (files.some((x) => x.size > MAX_IMAGE)) return setError('Each image must be 5 MB or smaller.')
-    if (!navigator.onLine) return setError("You're offline. Adding a product needs an internet connection.")
+    setSubmitError('')
+    setTouched(true)
+
+    // Run field validation
+    const errs = validateFields(f, isEdit)
+    setFieldErrors(errs)
+    if (Object.keys(errs).length > 0) return
+
+    if (!navigator.onLine) return setSubmitError("You're offline. Please check your connection.")
 
     setBusy(true)
 
-    // Resolve brand
+    const sku = f.sku.trim().toUpperCase()
+    const price = Number(f.price)
+    const qty = Number(f.stock)
+
+    const specifications = Object.fromEntries(
+      specs.filter((s) => s.k.trim() && String(s.v ?? '').trim())
+           .map((s) => [s.k.trim(), String(s.v ?? '').trim()])
+    )
+
+    // ── Duplicate checks (add mode only) ─────────────────────────────────────
+    if (!isEdit) {
+      // 1. Duplicate SKU
+      const { data: skuCheck } = await supabase
+        .from('products')
+        .select('id')
+        .eq('sku', sku)
+        .neq('status', 'deleted')
+        .maybeSingle()
+
+      if (skuCheck) {
+        setBusy(false)
+        setFieldErrors((prev) => ({ ...prev, sku: `SKU "${sku}" already exists.` }))
+        return
+      }
+
+      // 2. Duplicate name + specifications
+      if (f.name.trim() && Object.keys(specifications).length > 0) {
+        const { data: nameCheck } = await supabase
+          .from('products')
+          .select('id, specifications')
+          .ilike('name', f.name.trim())
+          .neq('status', 'deleted')
+
+        const specStr = JSON.stringify(specifications)
+        const dup = (nameCheck ?? []).find(
+          (p) => JSON.stringify(p.specifications) === specStr
+        )
+        if (dup) {
+          setBusy(false)
+          setSubmitError('A product with the same name and specifications already exists.')
+          return
+        }
+      }
+    }
+
+    // ── Resolve brand ─────────────────────────────────────────────────────────
     let brandId: string | null = f.brand_id && f.brand_id !== NEW ? f.brand_id : null
     if (f.brand_id === NEW) {
       const name = f.new_brand.trim()
-      if (!name) { setBusy(false); return setError('Enter the brand name.') }
       const existing = brands.find((b) => b.name.toLowerCase() === name.toLowerCase())
-      if (existing) brandId = existing.id
-      else {
+      if (existing) {
+        brandId = existing.id
+      } else {
         const { data, error: berr } = await supabase.from('brands').insert({ name }).select('id').single()
-        if (berr || !data) { setBusy(false); return setError('Could not create the brand. Please try again.') }
+        if (berr || !data) { setBusy(false); return setSubmitError('Could not create the brand. Please try again.') }
         brandId = data.id
       }
     }
 
-    const specifications = Object.fromEntries(
-      specs.filter((s) => s.k.trim() && String(s.v ?? '').trim()).map((s) => [s.k.trim(), String(s.v ?? '').trim()])
-    )
-
     const problems: string[] = []
 
-    // ── EDIT path ────────────────────────────────────────────────────────────
+    // ── EDIT path ─────────────────────────────────────────────────────────────
     if (isEdit && editProduct) {
+      // Duplicate name + specs check (excluding current product)
+      if (f.name.trim() && Object.keys(specifications).length > 0) {
+        const { data: nameCheck } = await supabase
+          .from('products')
+          .select('id, specifications')
+          .ilike('name', f.name.trim())
+          .neq('status', 'deleted')
+          .neq('id', editProduct.id)
+
+        const specStr = JSON.stringify(specifications)
+        const dup = (nameCheck ?? []).find(
+          (p) => JSON.stringify(p.specifications) === specStr
+        )
+        if (dup) {
+          setBusy(false)
+          setSubmitError('Another product with the same name and specifications already exists.')
+          return
+        }
+      }
+
       const { error: uerr } = await supabase
         .from('products')
         .update({
@@ -206,61 +311,46 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
         })
         .eq('id', editProduct.id)
 
-      if (uerr) {
-        setBusy(false)
-        return setError('Could not update the product. Please try again.')
-      }
+      if (uerr) { setBusy(false); return setSubmitError('Could not update the product. Please try again.') }
 
-      // Update inventory
       const { error: ierr } = await supabase
         .from('inventory')
         .update({ quantity_available: qty })
         .eq('product_id', editProduct.id)
       if (ierr) problems.push('the stock quantity')
 
-      // Delete removed existing images from DB and storage
-      for (const imgId of removedImageIds ?? []) {
+      for (const imgId of removedImageIds) {
         const img = existingImages.find((x) => x.id === imgId)
         await supabase.from('product_images').delete().eq('id', imgId)
         if (img) {
-          // Extract storage path from URL
           const match = img.image_url.match(/product-images\/(.+)$/)
           if (match) await supabase.storage.from('product-images').remove([decodeURIComponent(match[1])])
         }
       }
 
-      // Re-assign sort_order for remaining existing images
-      const keepImages = existingImages.filter((x) => !(removedImageIds ?? []).includes(x.id))
+      const keepImages = existingImages.filter((x) => !removedImageIds.includes(x.id))
       for (const [i, img] of keepImages.entries()) {
         await supabase.from('product_images').update({ sort_order: i }).eq('id', img.id)
       }
 
-      // Upload new files
       const uploadOffset = keepImages.length
       const results = await Promise.all(files.map(async (file, i) => {
         const path = `${sku}/${Date.now()}-${i}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`
         const up = await supabase.storage.from('product-images').upload(path, file, { contentType: file.type })
         if (up.error) return false
         const url = supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl
-        const ins = await supabase.from('product_images').insert({
-          product_id: editProduct.id, image_url: url, sort_order: uploadOffset + i,
-        })
+        const ins = await supabase.from('product_images').insert({ product_id: editProduct.id, image_url: url, sort_order: uploadOffset + i })
         return !ins.error
       }))
       const imageFails = results.filter((ok) => !ok).length
       if (imageFails) problems.push(`${imageFails} image${imageFails > 1 ? 's' : ''}`)
 
       setBusy(false)
-      onAdded(
-        f.name.trim(),
-        problems.length
-          ? `Product updated, but ${problems.join(' and ')} could not be saved.`
-          : undefined,
-      )
+      onAdded(f.name.trim(), problems.length ? `Product updated, but ${problems.join(' and ')} could not be saved.` : undefined)
       return
     }
 
-    // ── ADD path ─────────────────────────────────────────────────────────────
+    // ── ADD path ──────────────────────────────────────────────────────────────
     const { data: product, error: perr } = await supabase
       .from('products')
       .insert({
@@ -274,7 +364,7 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
 
     if (perr || !product) {
       setBusy(false)
-      return setError(
+      return setSubmitError(
         perr?.code === '23505'
           ? 'A product with this SKU or barcode already exists.'
           : 'Could not save the product. Please try again.',
@@ -308,14 +398,13 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
 
   // ── Render ────────────────────────────────────────────────────────────────
 
-  const keptExisting = existingImages.filter((x) => !(removedImageIds ?? []).includes(x.id))
+  const keptExisting = existingImages.filter((x) => !removedImageIds.includes(x.id))
+  const fe = fieldErrors  // shorthand
 
   return (
     <>
-      {/* Backdrop */}
       <div className="fixed inset-0 z-40 bg-black/30" aria-hidden onClick={onClose} />
 
-      {/* Panel */}
       <div
         role="dialog"
         aria-modal="true"
@@ -325,29 +414,26 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#e6ebed] px-5 py-4">
           <h2 className="text-xl font-bold text-[#2F4858]">{isEdit ? 'Edit product' : 'Add product'}</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close panel"
-            className="rounded-md p-1 hover:bg-[#e6ebed] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#2F4858]"
-          >
+          <button type="button" onClick={onClose} aria-label="Close panel"
+            className="rounded-md p-1 hover:bg-[#e6ebed] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#2F4858]">
             <X size={22} aria-hidden />
           </button>
         </div>
 
-        {/* Scrollable body */}
+        {/* Body */}
         <div className="flex-1 overflow-y-auto px-5 py-5">
           <form id="add-product-form" onSubmit={submit} className="space-y-4">
 
+            {/* SKU + Barcode */}
             <div className="grid gap-4 md:grid-cols-2">
-              <Field label="SKU *">
+              <Field label="SKU *" error={fe.sku}>
                 <input
-                  required
-                  className={`${input} ${isEdit ? 'bg-[#e6ebed] cursor-not-allowed' : ''}`}
+                  className={fieldCls(`${input} ${isEdit ? 'bg-[#e6ebed] cursor-not-allowed' : ''}`, !!fe.sku)}
                   value={f.sku}
                   onChange={set('sku')}
                   autoCapitalize="characters"
                   readOnly={isEdit}
+                  placeholder="e.g. DRILL001"
                 />
               </Field>
               <Field label="Barcode" hint="Optional.">
@@ -359,30 +445,34 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
                     inputMode="numeric"
                     placeholder="Scan or type barcode"
                   />
-                  <button
-                    type="button"
-                    onClick={() => setBarcodeScannerOpen(true)}
-                    aria-label="Scan barcode with camera"
-                    title="Scan barcode"
-                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-[#4b5963] hover:bg-[#e6ebed] hover:text-[#2F4858] transition-colors"
-                  >
+                  <button type="button" onClick={() => setBarcodeScannerOpen(true)}
+                    aria-label="Scan barcode with camera" title="Scan barcode"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-[#4b5963] hover:bg-[#e6ebed] hover:text-[#2F4858] transition-colors">
                     <ScanLine size={18} aria-hidden />
                   </button>
                 </div>
               </Field>
             </div>
 
-            <Field label="Product name *">
-              <input required className={input} value={f.name} onChange={set('name')} />
+            {/* Name */}
+            <Field label="Product name *" error={fe.name}>
+              <input
+                className={fieldCls(input, !!fe.name)}
+                value={f.name}
+                onChange={set('name')}
+                placeholder="e.g. Cordless Drill"
+              />
             </Field>
 
+            {/* Description */}
             <Field label="Description">
               <textarea className={`${input} min-h-24 py-2`} value={f.description} onChange={set('description')} />
             </Field>
 
+            {/* Category + Brand */}
             <div className="grid gap-4 md:grid-cols-2">
-              <Field label="Category *">
-                <select required className={input} value={f.category_id} onChange={set('category_id')}>
+              <Field label="Category *" error={fe.category_id}>
+                <select className={fieldCls(input, !!fe.category_id)} value={f.category_id} onChange={set('category_id')}>
                   <option value="">Choose a category</option>
                   {categories.map((c) => <option key={c.id} value={c.id}>{categoryLabel(c)}</option>)}
                 </select>
@@ -396,30 +486,36 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
               </Field>
             </div>
             {f.brand_id === NEW && (
-              <Field label="New brand name">
-                <input className={input} value={f.new_brand} onChange={set('new_brand')} />
+              <Field label="New brand name" error={fe.new_brand_field}>
+                <input className={fieldCls(input, !!fe.new_brand_field)} value={f.new_brand} onChange={set('new_brand')} />
               </Field>
             )}
 
+            {/* Price + Stock + Unit */}
             <div className="grid gap-4 md:grid-cols-3">
-              <Field label="List price (₹) *">
-                <input required type="number" min="0" step="0.01" inputMode="decimal" className={input} value={f.price} onChange={set('price')} />
+              <Field label="List price (₹) *" error={fe.price}>
+                <input type="number" min="0" step="0.01" inputMode="decimal"
+                  className={fieldCls(input, !!fe.price)} value={f.price} onChange={set('price')} />
               </Field>
-              <Field label="Stock quantity *">
-                <input required type="number" min="0" step="1" inputMode="numeric" className={input} value={f.stock} onChange={set('stock')} />
+              <Field label="Stock quantity *" error={fe.stock}>
+                <input type="number" min="0" step="1" inputMode="numeric"
+                  className={fieldCls(input, !!fe.stock)} value={f.stock} onChange={set('stock')} />
               </Field>
               <Field label="Unit">
                 <input className={input} value={f.unit} onChange={set('unit')} />
               </Field>
             </div>
 
+            {/* Specifications */}
             <fieldset className="space-y-2">
               <legend className="text-sm font-medium">Specifications</legend>
               {specs.map((s, i) => (
                 <div key={i} className="flex gap-2">
-                  <input aria-label={`Specification name ${i + 1}`} placeholder="e.g. Voltage" className={input} value={s.k}
+                  <input aria-label={`Specification name ${i + 1}`} placeholder="e.g. Voltage"
+                    className={input} value={s.k}
                     onChange={(e) => setSpecs(specs.map((x, j) => j === i ? { ...x, k: e.target.value } : x))} />
-                  <input aria-label={`Specification value ${i + 1}`} placeholder="e.g. 12V" className={input} value={s.v}
+                  <input aria-label={`Specification value ${i + 1}`} placeholder="e.g. 12V"
+                    className={input} value={s.v}
                     onChange={(e) => setSpecs(specs.map((x, j) => j === i ? { ...x, v: e.target.value } : x))} />
                   <button type="button" className={btnGhost} aria-label={`Remove specification ${i + 1}`}
                     onClick={() => setSpecs(specs.length > 1 ? specs.filter((_, j) => j !== i) : [{ k: '', v: '' }])}>
@@ -439,7 +535,6 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
               </legend>
               <p className="mt-1 text-xs text-[#4b5963]">JPG, PNG or WebP, up to 5 MB each. The first image is the main one.</p>
 
-              {/* Existing images (edit mode) */}
               {keptExisting.length > 0 && (
                 <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
                   {keptExisting.map((img, i) => (
@@ -466,7 +561,6 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
                 </ul>
               )}
 
-              {/* New file previews */}
               {files.length > 0 && (
                 <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
                   {files.map((file, i) => (
@@ -500,6 +594,7 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
               </label>
             </fieldset>
 
+            {/* Status */}
             <Field label="Status" hint="Draft products are hidden from the catalogue.">
               <select className={input} value={f.status} onChange={set('status')}>
                 <option value="active">Active</option>
@@ -507,30 +602,23 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
               </select>
             </Field>
 
-            {error && <p role="alert" className="text-sm text-[#b3261e]">{error}</p>}
+            {/* Non-field errors */}
+            {submitError && <p role="alert" className="text-sm text-[#b3261e]">{submitError}</p>}
           </form>
         </div>
 
-        {/* Sticky footer */}
+        {/* Footer */}
         <div className="border-t border-[#e6ebed] px-5 py-4">
-          <button
-            type="submit"
-            form="add-product-form"
-            disabled={busy}
-            className={`${btnPrimary} w-full disabled:opacity-60`}
-          >
+          <button type="submit" form="add-product-form" disabled={busy}
+            className={`${btnPrimary} w-full disabled:opacity-60`}>
             {busy ? 'Saving…' : isEdit ? 'Update product' : 'Save product'}
           </button>
         </div>
       </div>
 
-      {/* Barcode scanner — rendered outside the panel div so it overlays everything */}
       {barcodeScannerOpen && (
         <BarcodeScanner
-          onScanned={(value) => {
-            setF((prev) => ({ ...prev, barcode: value }))
-            setBarcodeScannerOpen(false)
-          }}
+          onScanned={(value) => { setF((prev) => ({ ...prev, barcode: value })); setBarcodeScannerOpen(false) }}
           onClose={() => setBarcodeScannerOpen(false)}
         />
       )}
