@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { ImagePlus, Plus, ScanLine, Trash2, X } from 'lucide-react'
+import { ImagePlus, Loader2, Plus, ScanLine, Trash2, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { btnGhost, btnPrimary, input } from '../styles/ui'
 import BarcodeScanner from '../components/BarcodeScanner'
@@ -96,40 +96,89 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
   const [categories, setCategories] = useState<Option[]>([])
   const [brands, setBrands] = useState<Option[]>([])
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
-  const [submitError, setSubmitError] = useState('')  // non-field errors (duplicate, network)
-  const [touched, setTouched] = useState(false)       // only show field errors after first submit attempt
+  const [submitError, setSubmitError] = useState('')
+  const [touched, setTouched] = useState(false)
   const [busy, setBusy] = useState(false)
   const [barcodeScannerOpen, setBarcodeScannerOpen] = useState(false)
   const [previews, setPreviews] = useState<string[]>([])
+
+  // ── Auto-lookup state ──────────────────────────────────────────────────────
+  // null = not looked up yet, 'looking' = in progress, 'found' = switched to edit, 'not_found' = clean add
+  const [lookupStatus, setLookupStatus] = useState<null | 'looking' | 'found' | 'not_found'>(null)
+  const [internalEdit, setInternalEdit] = useState<EditProductData | null>(null)
+
+  // Combined: either the prop-driven edit or the scan-discovered one
+  const activeEdit = editProduct ?? internalEdit
+  const effectiveIsEdit = !!activeEdit
+
+  // ── Fetch product by SKU or barcode ───────────────────────────────────────
+  const lookupProduct = async (sku: string, barcode: string) => {
+    const val = barcode.trim() || sku.trim().toUpperCase()
+    if (!val) return
+    setLookupStatus('looking')
+    setSubmitError('')
+
+    const { data } = await supabase
+      .from('products')
+      .select('id, sku, barcode, name, description, category_id, brand_id, unit, actual_price, specifications, status, product_images(id, image_url, sort_order), inventory(quantity_available)')
+      .or(`sku.eq.${sku.trim().toUpperCase()},barcode.eq.${barcode.trim()}`)
+      .neq('status', 'deleted')
+      .maybeSingle()
+
+    if (!data) {
+      setLookupStatus('not_found')
+      return
+    }
+
+    // Product found — build EditProductData and switch to edit mode
+    const inv = Array.isArray(data.inventory) ? data.inventory[0] : data.inventory
+    const found: EditProductData = {
+      id: data.id,
+      sku: data.sku,
+      barcode: data.barcode,
+      name: data.name,
+      description: data.description,
+      category_id: data.category_id,
+      brand_id: data.brand_id,
+      unit: data.unit,
+      actual_price: data.actual_price,
+      stock: (inv as { quantity_available: number } | null)?.quantity_available ?? 0,
+      status: data.status,
+      specifications: data.specifications ?? {},
+      product_images: (data.product_images as ExistingImage[] ?? []),
+    }
+    setInternalEdit(found)
+    setLookupStatus('found')
+  }
 
   // Update a field and re-validate if the form has been touched
   const set = (k: keyof typeof empty) => (e: { target: { value: string } }) => {
     const updated = { ...f, [k]: e.target.value }
     setF(updated)
-    if (touched) setFieldErrors(validateFields(updated, isEdit))
+    if (touched) setFieldErrors(validateFields(updated, effectiveIsEdit))
     setSubmitError('')
   }
 
   // Pre-fill when editing
   useEffect(() => {
-    if (editProduct) {
+    if (activeEdit) {
       const filled = {
-        sku: editProduct.sku,
-        barcode: editProduct.barcode ?? '',
-        name: editProduct.name,
-        description: editProduct.description ?? '',
-        category_id: editProduct.category_id,
-        brand_id: editProduct.brand_id ?? '',
+        sku: activeEdit.sku,
+        barcode: activeEdit.barcode ?? '',
+        name: activeEdit.name,
+        description: activeEdit.description ?? '',
+        category_id: activeEdit.category_id,
+        brand_id: activeEdit.brand_id ?? '',
         new_brand: '',
-        unit: editProduct.unit,
-        price: String(editProduct.actual_price),
-        stock: String(editProduct.stock),
-        status: editProduct.status,
+        unit: activeEdit.unit,
+        price: String(activeEdit.actual_price),
+        stock: String(activeEdit.stock),
+        status: activeEdit.status,
       }
       setF(filled)
-      const specEntries = Object.entries(editProduct.specifications ?? {})
+      const specEntries = Object.entries(activeEdit.specifications ?? {})
       setSpecs(specEntries.length > 0 ? specEntries.map(([k, v]) => ({ k, v: String(v ?? '') })) : [{ k: '', v: '' }])
-      const sorted = [...(editProduct.product_images ?? [])].sort((a, b) => a.sort_order - b.sort_order)
+      const sorted = [...(activeEdit.product_images ?? [])].sort((a, b) => a.sort_order - b.sort_order)
       setExistingImages(sorted)
       setRemovedImageIds([])
       setFiles([])
@@ -143,7 +192,7 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
     setFieldErrors({})
     setSubmitError('')
     setTouched(false)
-  }, [editProduct])
+  }, [activeEdit])
 
   // Object URLs for new file previews
   useEffect(() => {
@@ -205,7 +254,7 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
     setTouched(true)
 
     // Run field validation
-    const errs = validateFields(f, isEdit)
+    const errs = validateFields(f, effectiveIsEdit)
     setFieldErrors(errs)
     if (Object.keys(errs).length > 0) return
 
@@ -223,7 +272,7 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
     )
 
     // ── Duplicate checks (add mode only) ─────────────────────────────────────
-    if (!isEdit) {
+    if (!effectiveIsEdit) {
       // 1. Duplicate SKU
       const { data: skuCheck } = await supabase
         .from('products')
@@ -275,7 +324,7 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
     const problems: string[] = []
 
     // ── EDIT path ─────────────────────────────────────────────────────────────
-    if (isEdit && editProduct) {
+    if (effectiveIsEdit && activeEdit) {
       // Duplicate name + specs check (excluding current product)
       if (f.name.trim() && Object.keys(specifications).length > 0) {
         const { data: nameCheck } = await supabase
@@ -283,7 +332,7 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
           .select('id, specifications')
           .ilike('name', f.name.trim())
           .neq('status', 'deleted')
-          .neq('id', editProduct.id)
+          .neq('id', activeEdit.id)
 
         const specStr = JSON.stringify(specifications)
         const dup = (nameCheck ?? []).find(
@@ -309,14 +358,14 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
           specifications,
           status: f.status,
         })
-        .eq('id', editProduct.id)
+        .eq('id', activeEdit.id)
 
       if (uerr) { setBusy(false); return setSubmitError('Could not update the product. Please try again.') }
 
       const { error: ierr } = await supabase
         .from('inventory')
         .update({ quantity_available: qty })
-        .eq('product_id', editProduct.id)
+        .eq('product_id', activeEdit.id)
       if (ierr) problems.push('the stock quantity')
 
       for (const imgId of removedImageIds) {
@@ -339,7 +388,7 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
         const up = await supabase.storage.from('product-images').upload(path, file, { contentType: file.type })
         if (up.error) return false
         const url = supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl
-        const ins = await supabase.from('product_images').insert({ product_id: editProduct.id, image_url: url, sort_order: uploadOffset + i })
+        const ins = await supabase.from('product_images').insert({ product_id: activeEdit.id, image_url: url, sort_order: uploadOffset + i })
         return !ins.error
       }))
       const imageFails = results.filter((ok) => !ok).length
@@ -408,12 +457,30 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={isEdit ? 'Edit product' : 'Add product'}
+        aria-label={effectiveIsEdit ? 'Edit product' : 'Add product'}
         className="fixed right-0 top-0 z-50 flex h-full w-full max-w-xl flex-col bg-[#f5f7f8] shadow-2xl"
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#e6ebed] px-5 py-4">
-          <h2 className="text-xl font-bold text-[#2F4858]">{isEdit ? 'Edit product' : 'Add product'}</h2>
+          <div>
+            <h2 className="text-xl font-bold text-[#2F4858]">
+              {effectiveIsEdit ? 'Edit product' : 'Add product'}
+            </h2>
+            {/* Lookup status indicator */}
+            {lookupStatus === 'looking' && (
+              <p className="mt-0.5 flex items-center gap-1 text-xs text-[#4b5963]">
+                <Loader2 size={12} className="animate-spin" aria-hidden />Looking up product…
+              </p>
+            )}
+            {lookupStatus === 'found' && (
+              <p className="mt-0.5 text-xs text-[#1d4d2f] font-medium">
+                ✓ Product found — editing existing product
+              </p>
+            )}
+            {lookupStatus === 'not_found' && (
+              <p className="mt-0.5 text-xs text-[#4b5963]">No existing product found — adding new</p>
+            )}
+          </div>
           <button type="button" onClick={onClose} aria-label="Close panel"
             className="rounded-md p-1 hover:bg-[#e6ebed] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#2F4858]">
             <X size={22} aria-hidden />
@@ -428,12 +495,18 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
             <div className="grid gap-4 md:grid-cols-2">
               <Field label="SKU *" error={fe.sku}>
                 <input
-                  className={fieldCls(`${input} ${isEdit ? 'bg-[#e6ebed] cursor-not-allowed' : ''}`, !!fe.sku)}
+                  className={fieldCls(`${input} ${effectiveIsEdit ? 'bg-[#e6ebed] cursor-not-allowed' : ''}`, !!fe.sku)}
                   value={f.sku}
                   onChange={set('sku')}
                   autoCapitalize="characters"
-                  readOnly={isEdit}
+                  readOnly={effectiveIsEdit}
                   placeholder="e.g. DRILL001"
+                  onBlur={() => {
+                    // On SKU field blur, look up if not already in edit mode
+                    if (!effectiveIsEdit && f.sku.trim()) {
+                      lookupProduct(f.sku, f.barcode)
+                    }
+                  }}
                 />
               </Field>
               <Field label="Barcode" hint="Optional.">
@@ -444,6 +517,11 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
                     onChange={set('barcode')}
                     inputMode="numeric"
                     placeholder="Scan or type barcode"
+                    onBlur={() => {
+                      if (!effectiveIsEdit && f.barcode.trim()) {
+                        lookupProduct(f.sku, f.barcode)
+                      }
+                    }}
                   />
                   <button type="button" onClick={() => setBarcodeScannerOpen(true)}
                     aria-label="Scan barcode with camera" title="Scan barcode"
@@ -611,14 +689,19 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
         <div className="border-t border-[#e6ebed] px-5 py-4">
           <button type="submit" form="add-product-form" disabled={busy}
             className={`${btnPrimary} w-full disabled:opacity-60`}>
-            {busy ? 'Saving…' : isEdit ? 'Update product' : 'Save product'}
+            {busy ? 'Saving…' : effectiveIsEdit ? 'Update product' : 'Save product'}
           </button>
         </div>
       </div>
 
       {barcodeScannerOpen && (
         <BarcodeScanner
-          onScanned={(value) => { setF((prev) => ({ ...prev, barcode: value })); setBarcodeScannerOpen(false) }}
+          onScanned={(value) => {
+            setF((prev) => ({ ...prev, barcode: value }))
+            setBarcodeScannerOpen(false)
+            // Trigger lookup with scanned barcode
+            if (!effectiveIsEdit) lookupProduct(f.sku, value)
+          }}
           onClose={() => setBarcodeScannerOpen(false)}
         />
       )}
