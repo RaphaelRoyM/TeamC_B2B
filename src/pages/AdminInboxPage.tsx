@@ -30,7 +30,7 @@ const blocked: Record<Status, Status[]> = {
   new: ['accepted', 'rejected', 'closed'],
   in_progress: ['new'],
   accepted: ['new', 'rejected','in_progress'],
-  rejected: ['accepted', 'closed','in_progress'],
+  rejected: ['accepted', 'closed', 'in_progress', 'new'],
   closed: STATUSES, 
 }
 const chatNote: Record<'new' | 'rejected' | 'closed', string> = {
