@@ -4,6 +4,7 @@ import { CircleUser, ClipboardList, House, Inbox, LogIn, Search } from 'lucide-r
 import { useStore } from './Store'
 import { useAuth } from '../lib/auth'
 import { useUnread } from '../lib/unread'
+import UpdatePrompt from '../components/UpdatePrompt'
 
 function useOnline() {
   const [online, setOnline] = useState(navigator.onLine)
@@ -91,6 +92,7 @@ export default function Layout() {
         )}
         <main className="mx-auto w-full max-w-5xl flex-1 pb-24 md:pb-10"><Outlet /></main>
       </div>
+      <UpdatePrompt />
     </div>
   )
 }
