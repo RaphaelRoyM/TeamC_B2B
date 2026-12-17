@@ -466,16 +466,6 @@ export default function EnquiryPage() {
                   )
                 })}
               </div>
-              <select
-                aria-label="Sort enquiries"
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-                className={input}
-              >
-                <option value="newest">Newest first</option>
-                <option value="oldest">Oldest first</option>
-                <option value="open">Open first</option>
-              </select>
             </div>
           )}
 
