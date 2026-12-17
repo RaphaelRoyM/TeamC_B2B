@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { CircleUser, ClipboardList, House, Inbox, LogIn, Search } from 'lucide-react'
 import { useStore } from './Store'
 import { useAuth } from '../lib/auth'
+import { useUnread } from '../lib/unread'
 
 function useOnline() {
   const [online, setOnline] = useState(navigator.onLine)
@@ -22,6 +23,7 @@ const label = 'hidden text-sm font-medium md:inline'
 
 export default function Layout() {
   const { count } = useStore()
+  const { total: unread } = useUnread()
   const { role, profile, isStaff, approvedDealer } = useAuth()
   const online = useOnline()
   const signedIn = role !== 'guest'
@@ -40,17 +42,31 @@ export default function Layout() {
         <NavLink to="/" end aria-label="Home" className={tab}>
           {({ isActive }) => <><House {...icon(isActive)} /><span className={label}>Home</span></>}
         </NavLink>
+
         {signedIn && (
-        <NavLink to="/enquiry" aria-label={`Enquiry, ${count} items`} className={tab}>
-          {({ isActive }) => (
-            <>
-              <ClipboardList {...icon(isActive)} />
-              <span className={label}>Enquiry</span>
-              {count > 0 && <span className="absolute right-[22%] top-1 min-w-5 rounded-full bg-[#F2B705] px-1 text-center text-[11px] font-bold md:right-3 md:top-1/2 md:-translate-y-1/2">{count}</span>}
-            </>
-          )}
-        </NavLink>
+          <NavLink to="/enquiry" aria-label={`Enquiry, ${count} items${unread > 0 ? `, ${unread} unread messages` : ''}`} className={tab}>
+            {({ isActive }) => (
+              <>
+                <ClipboardList {...icon(isActive)} />
+                <span className={label}>Enquiry</span>
+
+                {/* Unread chat messages: green, left side of the icon */}
+                {unread > 0 && (
+                  <span
+                    aria-hidden
+                    className="absolute left-[22%] top-1 min-w-5 rounded-full bg-[#2E9E5B] px-1 text-center text-[11px] font-bold text-white md:left-9 md:top-1.5"
+                  >
+                    {unread > 99 ? '99+' : unread}
+                  </span>
+                )}
+
+                {/* Cart items: unchanged, right side */}
+                {count > 0 && <span className="absolute right-[22%] top-1 min-w-5 rounded-full bg-[#F2B705] px-1 text-center text-[11px] font-bold md:right-3 md:top-1/2 md:-translate-y-1/2">{count}</span>}
+              </>
+            )}
+          </NavLink>
         )}
+
         {isStaff && (
           <NavLink to="/admin" aria-label="Admin dashboard" className={tab}>
             {({ isActive }) => <><Inbox {...icon(isActive)} /><span className={label}>Admin</span></>}

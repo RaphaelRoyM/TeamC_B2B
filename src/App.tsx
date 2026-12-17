@@ -14,12 +14,16 @@ import AdminDashboardPage from './pages/AdminDashboardPage'
 import AdminProductsPage from './pages/AdminProductsPage'
 import AdminDealersPage from './pages/AdminDealersPage'
 import AdminInboxPage from './pages/AdminInboxPage'
+import { UnreadProvider } from './lib/unread'
+import NotificationHost from './components/NotificationHost'
+
 
 export default function App() {
   return (
     <AuthProvider>
       <StoreProvider>
         <BrowserRouter>
+        <UnreadProvider>
           <Routes>
             <Route element={<Layout />}>
               <Route path="/" element={<HomePage />} />
@@ -38,6 +42,9 @@ export default function App() {
               <Route path="enquiries" element={<AdminInboxPage />} />
             </Route>
           </Routes>
+
+          <NotificationHost />
+        </UnreadProvider>
         </BrowserRouter>
       </StoreProvider>
     </AuthProvider>

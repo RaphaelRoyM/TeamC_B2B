@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Send } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { btnPrimary, input } from '../styles/ui'
+import { useUnread } from '../lib/unread'
+
 
 type Status = 'new' | 'in_progress' | 'accepted' | 'rejected' | 'closed'
 type Msg = { id: string; responder_id: string; message: string; created_at: string }
@@ -26,7 +28,8 @@ export default function EnquiryChat({ enquiryId, ownerId, userId, status, viewer
   const statusCb = useRef(onStatus)
   statusCb.current = onStatus
   const closed = status === 'closed'
-
+  const { setActive } = useUnread()
+  useEffect(() => { setActive(enquiryId); return () => setActive(null) }, [enquiryId, setActive])
   useEffect(() => {
     if (closed) { setMsgs([]); return }
     let off = false

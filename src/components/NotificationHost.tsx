@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Bell, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
+import { useUnread } from '../lib/unread'
+
 
 type Toast = { id: number; title: string; body: string }
 
@@ -23,7 +25,8 @@ export default function NotificationHost() {
     typeof Notification === 'undefined' ? 'unsupported' : Notification.permission,
   )
   const seq = useRef(0)
-  const known = useRef(new Map<string, string>()) 
+  const known = useRef(new Map<string, string>())
+  const { isActive } = useUnread() 
 
   const notify = (title: string, body: string) => {
     const id = ++seq.current
@@ -49,6 +52,7 @@ export default function NotificationHost() {
 
     const ch = supabase.channel(`notify-${user.id}-${crypto.randomUUID()}`)
       // Status changes -> notify the dealer
+      
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'enquiries' }, (p) => {
         const r = p.new as { id: string; status: string; created_by: string }
         const prev = known.current.get(r.id)
@@ -70,14 +74,15 @@ export default function NotificationHost() {
         const m = p.new as { enquiry_id: string; responder_id: string; message: string }
         if (m.responder_id === user.id) return
         if (!isStaff && !known.current.has(m.enquiry_id)) return // not this dealer's enquiry
+        if (isActive(m.enquiry_id) && !document.hidden) return    // chat is open and visible, no toast needed
         const text = m.message.length > 100 ? m.message.slice(0, 100) + '…' : m.message
         notifyRef.current(`New message on enquiry ${ref(m.enquiry_id)}`, text)
       })
       .subscribe((status, err) => console.log('notify channel:', status, err))
 
     return () => { off = true; supabase.removeChannel(ch) }
-  }, [user, isStaff])
-
+  }, [user, isStaff, isActive])
+  
   return (
     <>
       <div aria-live="polite" className="pointer-events-none fixed right-3 top-3 z-[60] flex w-[min(22rem,calc(100vw-1.5rem))] flex-col gap-2">
