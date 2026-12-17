@@ -236,7 +236,7 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
     return () => urls.forEach((u) => URL.revokeObjectURL(u))
   }, [files])
 
-  // Load categories and brands
+  
   useEffect(() => {
     ;(async () => {
       const [c, b] = await Promise.all([
