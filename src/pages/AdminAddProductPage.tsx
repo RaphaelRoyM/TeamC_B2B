@@ -14,7 +14,7 @@ type ExistingImage = { id: string; image_url: string; sort_order: number }
 const empty = {
   sku: '', barcode: '', name: '', description: '', category_id: '',
   brand_id: '', new_brand: '', unit: 'piece', price: '', stock: '0',
-  dealer_discount_percentage: '0',
+  wholesale_discount_percentage: '0',
   status: 'active',
 }
 
@@ -52,7 +52,7 @@ export type EditProductData = {
   brand_id?: string | null
   unit: string
   actual_price: number
-  dealer_discount_percentage: number
+  wholesale_discount_percentage: number
   stock: number
   status: string
   specifications: Record<string, string>
@@ -79,14 +79,14 @@ function validateFields(f: typeof empty, isEdit: boolean): FieldErrors {
   if (!f.category_id) errs.category_id = 'Choose a category.'
   const price = Number(f.price)
   if (f.price === '' || isNaN(price) || price < 0) errs.price = 'Enter a valid price (0 or more).'
-  const discount = Number(f.dealer_discount_percentage)
+  const discount = Number(f.wholesale_discount_percentage)
   if (
-    f.dealer_discount_percentage === '' ||
+    f.wholesale_discount_percentage === '' ||
     !Number.isFinite(discount) ||
     discount < 0 ||
     discount > 100
   ) {
-    errs.dealer_discount_percentage = 'Discount must be between 0 and 100.'
+    errs.wholesale_discount_percentage = 'Discount must be between 0 and 100.'
   }
   const qty = Number(f.stock)
   if (!Number.isInteger(qty) || qty < 0) errs.stock = 'Must be a whole number, 0 or more.'
@@ -129,7 +129,7 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
 
     const { data } = await supabase
       .from('products')
-      .select('id, sku, barcode, name, description, category_id, brand_id, unit, actual_price, dealer_discount_percentage, specifications, status, product_images(id, image_url, sort_order), inventory(quantity_available)')
+      .select('id, sku, barcode, name, description, category_id, brand_id, unit, actual_price, wholesale_discount_percentage, specifications, status, product_images(id, image_url, sort_order), inventory(quantity_available)')
       .or(`sku.eq.${sku.trim().toUpperCase()},barcode.eq.${barcode.trim()}`)
       .neq('status', 'deleted')
       .maybeSingle()
@@ -151,7 +151,7 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
       brand_id: data.brand_id,
       unit: data.unit,
       actual_price: data.actual_price,
-      dealer_discount_percentage: Number(data.dealer_discount_percentage ?? 0),
+      wholesale_discount_percentage: Number(data.wholesale_discount_percentage ?? 0),
       stock: (inv as { quantity_available: number } | null)?.quantity_available ?? 0,
       status: data.status,
       specifications: data.specifications ?? {},
@@ -183,7 +183,7 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
         unit: activeEdit.unit,
         price: String(activeEdit.actual_price),
         stock: String(activeEdit.stock),
-        dealer_discount_percentage: String(activeEdit.dealer_discount_percentage ?? 0),
+        wholesale_discount_percentage: String(activeEdit.wholesale_discount_percentage ?? 0),
         status: activeEdit.status,
       }
       setF(filled)
@@ -366,7 +366,7 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
           brand_id: brandId,
           unit: f.unit.trim() || 'piece',
           actual_price: price,
-          dealer_discount_percentage: Number(f.dealer_discount_percentage),
+          wholesale_discount_percentage: Number(f.wholesale_discount_percentage),
           specifications,
           status: f.status,
         })
@@ -418,7 +418,7 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
         sku, barcode: f.barcode.trim() || null, name: f.name.trim(),
         description: f.description.trim() || null, category_id: f.category_id,
         brand_id: brandId, unit: f.unit.trim() || 'piece', actual_price: price,
-        dealer_discount_percentage: Number(f.dealer_discount_percentage),
+        wholesale_discount_percentage: Number(f.wholesale_discount_percentage),
         specifications, status: f.status,
       })
       .select('id')
@@ -597,27 +597,27 @@ export default function AddProductPanel({ onClose, onAdded, editProduct }: Props
               </Field>
             </div>
 
-            {/* Dealer Discount */}
+            {/* Wholesale Discount */}
             <Field
-              label="Dealer Discount (%)"
-              hint="Common discount available to approved dealers."
-              error={fe.dealer_discount_percentage}
+              label="Wholesale Discount (%)"
+              hint="Common wholesale discount available to all approved dealers."
+              error={fe.wholesale_discount_percentage}
             >
               <input
                 type="number"
                 min="0"
                 max="100"
                 step="0.01"
-                className={fieldCls(input, !!fe.dealer_discount_percentage)}
-                value={f.dealer_discount_percentage}
-                onChange={set('dealer_discount_percentage')}
+                className={fieldCls(input, !!fe.wholesale_discount_percentage)}
+                value={f.wholesale_discount_percentage}
+                onChange={set('wholesale_discount_percentage')}
                 placeholder="Enter discount percentage"
               />
               <p className="mt-2 text-sm text-[#1d4d2f]">
-                Discounted price: ₹
+                Wholesale price: ₹
                 {(
                   Number(f.price || 0) *
-                  (1 - Number(f.dealer_discount_percentage || 0) / 100)
+                  (1 - Number(f.wholesale_discount_percentage || 0) / 100)
                 ).toLocaleString('en-IN', {
                   minimumFractionDigits: 2,
                   maximumFractionDigits: 2,
