@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Cog, Drill, Hammer, LayoutGrid, Package, Wrench, type LucideIcon } from 'lucide-react'
+import {
+  BrickWall, Cog, Drill, Droplets, Hammer, HardHat, LayoutGrid, Nut, Package, PaintBucket, Wrench, Zap, type LucideIcon,
+} from 'lucide-react'
 import SearchBox from '../components/SearchBox'
 import ImageCarousel from '../components/ImageCarousel'
 import { useStore } from './Store'
@@ -9,12 +11,23 @@ import { categoryIdsFor, inr, stockInfo, useCatalogue } from '../lib/Catalogue'
 import { productImages } from '../data/images'
 import { btnPrimary } from '../styles/ui'
 
-const categoryIcons: Record<string, LucideIcon> = { 'Hand Tools': Hammer, 'Power Tools': Drill, Hardware: Wrench, 'Spare Parts': Cog }
+const categoryIcons: Record<string, LucideIcon> = {
+  'Construction Materials': BrickWall,
+  'Electrical Supplies': Zap,
+  'Fasteners': Nut,
+  'Hand Tools': Hammer,
+  'Hardware & Fittings': Wrench,
+  'Paints & Accessories': PaintBucket,
+  'Plumbing Supplies': Droplets,
+  'Power Tools': Drill,
+  'Safety Equipment': HardHat,
+  'Spare Parts': Cog,
+}
 const PAGE = 24
 
 export default function HomePage() {
   const [q, setQ] = useState('')
-  const [cat, setCat] = useState<string | null>(null) 
+  const [cat, setCat] = useState<string | null>(null) // null = all products
   const [sub, setSub] = useState<string | null>(null)
   const [shown, setShown] = useState(PAGE)
   const sentinel = useRef<HTMLDivElement>(null)
@@ -23,7 +36,7 @@ export default function HomePage() {
   const { products, categories, loading, error } = useCatalogue()
   const nav = useNavigate()
   const signedIn = role !== 'guest'
-  const canEnquire = signedIn 
+  const canEnquire = signedIn // the enquiry button shows only after login
 
   const tops = categories.filter((c) => !c.parent_id)
   const subs = cat ? categories.filter((c) => c.parent_id === cat) : []
@@ -55,7 +68,7 @@ export default function HomePage() {
       </div>
 
       <div className="mt-4 flex flex-col gap-3 md:flex-row md:gap-6">
-        
+        {/* Categories: a scrolling row on phones, a vertical list on the left from md up */}
         <nav aria-label="Categories" className="-mx-4 overflow-x-auto px-4 pb-1 md:sticky md:top-4 md:mx-0 md:max-h-[calc(100vh-2rem)] md:w-48 md:shrink-0 md:self-start md:overflow-y-auto md:overflow-x-visible md:px-0 md:pb-0">
           <ul className="flex gap-1 md:flex-col">
             <li className="hidden md:block">
