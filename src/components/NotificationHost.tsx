@@ -47,7 +47,7 @@ export default function NotificationHost() {
       data?.forEach((r) => known.current.set(r.id, r.status))
     })
 
-    const ch = supabase.channel(`notify-${user.id}`)
+    const ch = supabase.channel(`notify-${user.id}-${crypto.randomUUID()}`)
       // Status changes -> notify the dealer
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'enquiries' }, (p) => {
         const r = p.new as { id: string; status: string; created_by: string }
@@ -73,7 +73,7 @@ export default function NotificationHost() {
         const text = m.message.length > 100 ? m.message.slice(0, 100) + '…' : m.message
         notifyRef.current(`New message on enquiry ${ref(m.enquiry_id)}`, text)
       })
-      .subscribe()
+      .subscribe((status, err) => console.log('notify channel:', status, err))
 
     return () => { off = true; supabase.removeChannel(ch) }
   }, [user, isStaff])
