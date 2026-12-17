@@ -1,23 +1,32 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { MessageCircle, Share2 } from 'lucide-react'
-import ImageCarousel from '../components/ImageCarousel'
+import { ClipboardList, Minus, Plus, Share2 } from 'lucide-react'
+import ProductGallery from '../components/ProductGallery'
 import { useStore } from './Store'
 import { useAuth } from '../lib/auth'
 import { inr, stockInfo, useCatalogue } from '../lib/Catalogue'
 import { productImages } from '../data/images'
-import { btnGhost, btnPrimary } from '../styles/ui'
+import { btnPrimary } from '../styles/ui'
+
+const stepBtn = 'flex size-11 items-center justify-center text-[#2F4858] hover:bg-[#e6ebed] active:bg-[#dfe4e6] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#2F4858]'
 
 export default function ProductDetailPage() {
   const { sku } = useParams()
   const { products, loading } = useCatalogue()
   const { add } = useStore()
   const { role, approvedDealer } = useAuth()
-  const [qty, setQty] = useState(1)
+  const [qtyText, setQtyText] = useState('1') 
   const [added, setAdded] = useState(false)
   const [copied, setCopied] = useState(false)
   const p = products.find((x) => x.sku === sku)
   const signedIn = role !== 'guest'
+  const qty = Math.max(1, parseInt(qtyText, 10) || 1)
+
+  useEffect(() => {
+    if (!copied) return
+    const t = setTimeout(() => setCopied(false), 2000)
+    return () => clearTimeout(t)
+  }, [copied])
 
   if (!p) return <p className="p-4">{loading ? 'Loading…' : <>Product not found. <Link className="underline" to="/products">Back to products</Link></>}</p>
 
@@ -30,12 +39,26 @@ export default function ProductDetailPage() {
     } catch { /* share cancelled */ }
   }
   const specs = Object.entries(p.specs)
+  const step = (d: number) => { setQtyText(String(Math.min(9999, Math.max(1, qty + d)))); setAdded(false) }
+
+  const shareButton = (
+    <div className="flex items-center gap-2">
+      {copied && <span role="status" className="rounded-full bg-[#1F2A33] px-3 py-1 text-xs font-medium text-white">Link copied</span>}
+      <button
+        type="button"
+        onClick={share}
+        aria-label="Share this product"
+        className="flex size-11 items-center justify-center rounded-full bg-white/90 text-[#2F4858] shadow-md hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#2F4858]"
+      >
+        <Share2 size={20} aria-hidden />
+      </button>
+    </div>
+  )
 
   return (
     <div className="space-y-4 p-4 md:grid md:grid-cols-2 md:gap-8 md:space-y-0 md:p-8">
       <div className="space-y-2">
-        <Link to="/products" className="inline-flex min-h-11 items-center text-sm underline">Back</Link>
-        <ImageCarousel images={p.images.length ? p.images : [productImages(p.sku)[0]]} alt={p.name} />
+        <ProductGallery key={p.sku} images={p.images.length ? p.images : productImages(p.sku)} alt={p.name} overlay={shareButton} />
       </div>
 
       <div className="space-y-4">
@@ -55,25 +78,31 @@ export default function ProductDetailPage() {
                 <tbody>{specs.map(([k, v]) => <tr key={k} className="border-b"><th className="py-2 text-left font-medium">{k}</th><td>{v}</td></tr>)}</tbody>
               </table>
             )}
+
+            <div className="flex flex-wrap items-center gap-3">
+              {/* One joined control: minus, typed number, plus */}
+              <div className="inline-flex items-center overflow-hidden rounded-lg border border-[#9aa5ab] bg-white" role="group" aria-label="Quantity">
+                <button type="button" className={stepBtn} aria-label="Decrease quantity" onClick={() => step(-1)}><Minus size={18} aria-hidden /></button>
+                <input
+                  aria-label="Quantity"
+                  className="h-11 w-16 border-x border-[#9aa5ab] bg-white text-center text-base font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#2F4858]"
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  value={qtyText}
+                  onChange={(e) => { setQtyText(e.target.value.replace(/\D/g, '').slice(0, 4)); setAdded(false) }}
+                  onBlur={() => setQtyText(String(qty))} 
+                />
+                <button type="button" className={stepBtn} aria-label="Increase quantity" onClick={() => step(1)}><Plus size={18} aria-hidden /></button>
+              </div>
+
+              <button type="button" className={`${btnPrimary} min-h-12 min-w-40 flex-1 gap-2 whitespace-nowrap text-base shadow-sm`} onClick={() => { add(p.sku, qty); setAdded(true) }}>
+                <ClipboardList size={20} aria-hidden />Add to enquiry
+              </button>
+            </div>
+            {added && <p role="status" className="text-sm text-[#1d4d2f]">Added {qty} to your enquiry. <Link to="/enquiry" className="font-semibold underline">View enquiry</Link></p>}
           </>
         ) : <p className="text-sm text-[#4b5963]">List price. <Link to="/login" className="underline">Sign in as a dealer</Link> to see stock, specifications and your price.</p>}
-
-        {signedIn && (
-          <>
-        <div className="flex items-center gap-2">
-          <button className={btnGhost} aria-label="Decrease quantity" onClick={() => setQty((q) => Math.max(1, q - 1))}>−</button>
-          <span className="w-8 text-center font-semibold" aria-live="polite">{qty}</span>
-          <button className={btnGhost} aria-label="Increase quantity" onClick={() => setQty((q) => q + 1)}>+</button>
-          <button className={`${btnPrimary} flex-1`} onClick={() => { add(p.sku, qty); setAdded(true) }}>Add to enquiry</button>
-        </div>
-        {added && <p role="status" className="text-sm text-[#1d4d2f]">Added. <Link to="/enquiry" className="underline">View enquiry</Link></p>}
-          </>
-        )}
-
-        <div className="flex gap-2">
-          <button className={btnGhost} onClick={share}><Share2 size={18} aria-hidden className="mr-2" />{copied ? 'Link copied' : 'Share'}</button>
-          <a className={btnGhost} href={`https://wa.me/?text=${encodeURIComponent(`${p.name} ${url}`)}`} target="_blank" rel="noreferrer"><MessageCircle size={18} aria-hidden className="mr-2" />WhatsApp</a>
-        </div>
       </div>
     </div>
   )
