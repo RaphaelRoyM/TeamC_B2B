@@ -64,7 +64,20 @@ export default function HomePage() {
     <div className="p-4 md:p-8">
       <h1 className="mb-3 text-2xl font-bold text-[#2F4858] md:sr-only">PartsBook</h1>
       <div className="md:max-w-xl">
-        <SearchBox value={q} onChange={setQ} onSubmit={() => nav(`/products?q=${encodeURIComponent(q)}`)} />
+        <SearchBox
+          value={q}
+          onChange={setQ}
+          onSubmit={() => nav(`/products?q=${encodeURIComponent(q)}`)}
+          onScan={(code) => {
+            const c = code.trim()
+            const match = products.find((p) => p.sku === c || (p.barcode && p.barcode === c))
+            if (match) {
+              nav(`/product/${match.sku}`)
+            } else {
+              nav(`/products?q=${encodeURIComponent(c)}`)
+            }
+          }}
+        />
       </div>
 
       <div className="mt-4 flex flex-col gap-3 md:flex-row md:gap-6">

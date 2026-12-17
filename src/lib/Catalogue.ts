@@ -4,7 +4,7 @@ import { useAuth } from './auth'
 
 export type Category = { id: string; name: string; slug: string; parent_id: string | null }
 type Base = {
-  id: string; sku: string; name: string; description: string | null; unit: string; price: number
+  id: string; sku: string; barcode: string | null; name: string; description: string | null; unit: string; price: number
   brand: string | null; categoryId: string | null; category: string | null; stock: number
   images: string[]; specs: Record<string, string>; 
 }
@@ -22,7 +22,7 @@ const one = <T,>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ?
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Row = Record<string, any>
 const toProduct = (r: Row): Base => ({
-  id: r.id, sku: r.sku, name: r.name, description: r.description, unit: r.unit ?? 'piece', price: Number(r.actual_price),
+  id: r.id, sku: r.sku, barcode: r.barcode ?? null, name: r.name, description: r.description, unit: r.unit ?? 'piece', price: Number(r.actual_price),
   brand: one<{ name: string }>(r.brands)?.name ?? null,
   categoryId: r.category_id, category: one<{ name: string }>(r.categories)?.name ?? null,
   stock: one<{ quantity_available: number }>(r.inventory)?.quantity_available ?? 0,
@@ -40,7 +40,7 @@ const writeCache = (s: Snapshot) => { try { localStorage.setItem(CACHE_KEY, JSON
 async function fetchCatalogue(): Promise<Snapshot> {
   const [p, c] = await Promise.all([
     supabase.from('products')
-      .select('id, sku, name, description, unit, actual_price, specifications, category_id, brands(name), categories(name), inventory(quantity_available), product_images(image_url, sort_order)')
+      .select('id, sku, barcode, name, description, unit, actual_price, specifications, category_id, brands(name), categories(name), inventory(quantity_available), product_images(image_url, sort_order)')
       .eq('status', 'active').order('name').limit(1000),
     supabase.from('categories').select('id, name, slug, parent_id').order('name'),
   ])

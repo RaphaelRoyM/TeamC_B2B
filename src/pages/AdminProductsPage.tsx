@@ -407,7 +407,18 @@ export default function AdminProductsPage() {
       {/* Barcode scanner */}
       {scannerOpen && (
         <BarcodeScanner
-          onScanned={(value) => { setQ(value); setScannerOpen(false) }}
+          onScanned={(value) => {
+            setScannerOpen(false)
+            const c = value.trim()
+            const match = rows.find(
+              (r) => r.sku === c || (r.barcode && r.barcode === c)
+            )
+            if (match) {
+              setSelected(match)
+            } else {
+              setQ(c)
+            }
+          }}
           onClose={() => setScannerOpen(false)}
         />
       )}
