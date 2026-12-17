@@ -5,7 +5,7 @@ import { useAuth } from '../lib/auth'
 import EnquiryChat from '../components/EnquiryChat'
 import { btnGhost, input } from '../styles/ui'
 
-type Status = 'new' | 'quoted' | 'closed'
+type Status = 'new' | 'in_progress' | 'closed'
 type Enquiry = {
   id: string
   notes: string | null
@@ -17,11 +17,11 @@ type Enquiry = {
   enquiry_items: { id: string; product_name_snapshot: string; sku_snapshot: string; requested_qty: number; unit_price_snapshot: number }[]
 }
 
-const STATUSES: Status[] = ['new', 'quoted', 'closed']
-const cap = (s: string) => s[0].toUpperCase() + s.slice(1)
+const STATUSES: Status[] = ['new', 'in_progress', 'closed']
+const cap = (s: string) => s.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase())
 const inr = (n: number) => '₹' + n.toLocaleString('en-IN')
 const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
-const badge: Record<Status, string> = { new: 'bg-[#F2B705] text-[#1F2A33]', quoted: 'bg-[#cfe3d6] text-[#1d4d2f]', closed: 'bg-[#dfe4e6] text-[#4b5963]' }
+const badge: Record<Status, string> = { new: 'bg-[#F2B705] text-[#1F2A33]', in_progress: 'bg-[#cfe3d6] text-[#1d4d2f]', closed: 'bg-[#dfe4e6] text-[#4b5963]' }
 
 export default function AdminInboxPage() {
   const { user } = useAuth()
@@ -60,11 +60,11 @@ export default function AdminInboxPage() {
     setRows((cur) => cur.map((r) => (r.id === id ? { ...r, status } : r)))
   }
 
-  // The first staff message on a new enquiry marks it as quoted.
+  // The first staff message on a new enquiry marks it as in progress.
   const afterStaffMessage = async () => {
     if (!sel || sel.status !== 'new') return
-    const { error: err } = await supabase.from('enquiries').update({ status: 'quoted' }).eq('id', sel.id)
-    if (!err) setRows((cur) => cur.map((r) => (r.id === sel.id ? { ...r, status: 'quoted' } : r)))
+    const { error: err } = await supabase.from('enquiries').update({ status: 'in_progress' }).eq('id', sel.id)
+    if (!err) setRows((cur) => cur.map((r) => (r.id === sel.id ? { ...r, status: 'in_progress' } : r)))
   }
 
   return (
