@@ -17,7 +17,7 @@ type Row = {
   name: string
   description: string | null
   actual_price: number
-  dealer_discount_percentage: number
+  wholesale_discount_percentage: number
   unit: string
   status: 'active' | 'draft' | 'deleted'
   specifications: Record<string, string>
@@ -102,7 +102,18 @@ function ProductModal({ product, onClose }: { product: Row; onClose: () => void 
           )}
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Detail label="Price">{inr(product.actual_price)}</Detail>
+            <Detail label="Original Price">
+              {inr(product.actual_price)}
+            </Detail>
+            <Detail label="Wholesale Discount">
+              {Number(product.wholesale_discount_percentage ?? 0)}%
+            </Detail>
+            <Detail label="Wholesale Price">
+              {inr(
+                product.actual_price *
+                (1 - Number(product.wholesale_discount_percentage ?? 0) / 100)
+              )}
+            </Detail>
             <Detail label="Stock">
               <span className={stock <= LOW_STOCK ? 'text-[#b3261e] font-semibold' : ''}>
                 {stock}{stock <= LOW_STOCK && stock > 0 ? ' (low)' : stock === 0 ? ' (out)' : ''}
@@ -210,7 +221,7 @@ export default function AdminProductsPage() {
   const fetchProducts = async () => {
     const { data, error: err } = await supabase
       .from('products')
-      .select('id, sku, barcode, name, description, actual_price, dealer_discount_percentage, unit, status, specifications, brands(id, name), categories(id, name), inventory(quantity_available), product_images(id, image_url, sort_order)')
+      .select('id, sku, barcode, name, description, actual_price, wholesale_discount_percentage, unit, status, specifications, brands(id, name), categories(id, name), inventory(quantity_available), product_images(id, image_url, sort_order)')
       .neq('status', 'deleted')
       .order('created_at', { ascending: false })
       .limit(500)
@@ -258,7 +269,7 @@ export default function AdminProductsPage() {
     brand_id: (one(r.brands) as { id?: string })?.id ?? null,
     unit: r.unit,
     actual_price: r.actual_price,
-    dealer_discount_percentage: r.dealer_discount_percentage ?? 0,
+    wholesale_discount_percentage: r.wholesale_discount_percentage ?? 0,
     stock: one(r.inventory)?.quantity_available ?? 0,
     status: r.status,
     specifications: r.specifications ?? {},
@@ -339,7 +350,7 @@ export default function AdminProductsPage() {
                 <th className="p-3 font-medium">Brand</th>
                 <th className="p-3 font-medium">Category</th>
                 <th className="p-3 text-right font-medium">Price</th>
-                <th className="p-3 text-right font-medium">Dealer Discount</th>
+                <th className="p-3 text-right font-medium">Wholesale Discount</th>
                 <th className="p-3 text-right font-medium">Stock</th>
                 <th className="p-3 font-medium">Status</th>
                 <th className="p-3 font-medium">Actions</th>
@@ -372,13 +383,13 @@ export default function AdminProductsPage() {
                     <td className="p-3 text-right">{inr(r.actual_price)}</td>
                     <td className="p-3 text-right">
                       <div className="font-semibold text-green-700">
-                        {Number(r.dealer_discount_percentage ?? 0)}% OFF
+                        {Number(r.wholesale_discount_percentage ?? 0)}% OFF
                       </div>
                       <div className="text-xs text-gray-500">
                         {inr(
                           discountedPrice(
                             r.actual_price,
-                            Number(r.dealer_discount_percentage ?? 0)
+                            Number(r.wholesale_discount_percentage ?? 0)
                           )
                         )}
                       </div>

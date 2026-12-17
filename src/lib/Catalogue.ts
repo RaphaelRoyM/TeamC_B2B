@@ -11,7 +11,7 @@ type Base = {
   description: string | null
   unit: string
   price: number
-  dealerDiscountPercentage: number
+  wholesaleDiscountPercentage: number
   brand: string | null
   categoryId: string | null
   category: string | null
@@ -40,7 +40,7 @@ const toProduct = (r: Row): Base => ({
   description: r.description,
   unit: r.unit ?? 'piece',
   price: Number(r.actual_price),
-  dealerDiscountPercentage: Number(r.dealer_discount_percentage ?? 0),
+  wholesaleDiscountPercentage: Number(r.wholesale_discount_percentage ?? 0),
   brand: one<{ name: string }>(r.brands)?.name ?? null,
   categoryId: r.category_id,
   category: one<{ name: string }>(r.categories)?.name ?? null,
@@ -51,7 +51,7 @@ const toProduct = (r: Row): Base => ({
   specs: (r.specifications ?? {}) as Record<string, string>,
 })
 
-const CACHE_KEY = 'pb_catalogue_v2'
+const CACHE_KEY = 'pb_catalogue_v3'
 let memory: Snapshot | null = null
 let fetchedAt = 0
 let inflight: Promise<Snapshot> | null = null
@@ -61,7 +61,7 @@ const writeCache = (s: Snapshot) => { try { localStorage.setItem(CACHE_KEY, JSON
 async function fetchCatalogue(): Promise<Snapshot> {
   const [p, c] = await Promise.all([
     supabase.from('products')
-      .select('id, sku, barcode, name, description, unit, actual_price, dealer_discount_percentage, specifications, category_id, brands(name), categories(name), inventory(quantity_available), product_images(image_url, sort_order)')
+      .select('id, sku, barcode, name, description, unit, actual_price, wholesale_discount_percentage, specifications, category_id, brands(name), categories(name), inventory(quantity_available), product_images(image_url, sort_order)')
       .eq('status', 'active').order('name').limit(1000),
     supabase.from('categories').select('id, name, slug, parent_id').order('name'),
   ])
@@ -91,7 +91,7 @@ export function useCatalogue() {
     () => (snap?.products ?? []).map((p) => ({
       ...p,
       dealerPrice: approvedDealer
-        ? Number((p.price * (1 - p.dealerDiscountPercentage / 100)).toFixed(2))
+        ? Number((p.price * (1 - p.wholesaleDiscountPercentage / 100)).toFixed(2))
         : null,
     })),
     [snap, approvedDealer],
