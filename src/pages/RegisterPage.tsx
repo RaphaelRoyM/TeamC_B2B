@@ -1,15 +1,15 @@
 import { useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { Eye, EyeOff } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { btnPrimary, input } from '../styles/ui'
+import { PasswordInput, PasswordChecklist } from '../components/PasswordField'
+import { passwordError } from '../lib/password'
 
 const label = 'block text-sm font-medium'
 const GSTIN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/
 
 export default function RegisterPage() {
   const [form, setForm] = useState({ shop_name: '', name: '', phone: '', gstin: '', email: '', password: '', confirm: '' })
-  const [show, setShow] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(false)
@@ -20,8 +20,9 @@ export default function RegisterPage() {
     e.preventDefault()
     setError('')
     if (!GSTIN.test(form.gstin)) return setError('Enter a valid 15-character GSTIN, for example 32ABCDE1234F1Z5.')
-    if (form.password.length < 8) return setError('Password must be at least 8 characters.')
-    if (form.password !== form.confirm) return setError('Passwords do not match.')
+    const pwProblem = passwordError(form.password)
+    if (pwProblem) return setError(pwProblem)
+  
 
     setBusy(true)
     const { data, error: err } = await supabase.auth.signUp({
@@ -82,17 +83,14 @@ export default function RegisterPage() {
           <span className="mt-1 block text-xs font-normal text-[#4b5963]">One email can register one shop only.</span>
         </label>
         <label className={label}>Password
-          <div className="relative mt-1">
-            <input required minLength={8} type={show ? 'text' : 'password'} autoComplete="new-password" value={form.password} onChange={set('password')} className={`${input} pr-12`} />
-            <button type="button" onClick={() => setShow((s) => !s)} aria-label={show ? 'Hide passwords' : 'Show passwords'}
-              className="absolute right-1 top-1/2 flex size-10 -translate-y-1/2 items-center justify-center rounded-md text-[#4b5963]">
-              {show ? <EyeOff size={20} aria-hidden /> : <Eye size={20} aria-hidden />}
-            </button>
-          </div>
-          <span className="mt-1 block text-xs font-normal text-[#4b5963]">At least 8 characters.</span>
+          <PasswordInput required autoComplete="new-password" value={form.password} onChange={set('password')} />
+          <PasswordChecklist value={form.password} />
         </label>
         <label className={label}>Confirm password
-          <input required type={show ? 'text' : 'password'} autoComplete="new-password" value={form.confirm} onChange={set('confirm')} className={`${input} mt-1`} />
+          <PasswordInput required autoComplete="new-password" value={form.confirm} onChange={set('confirm')} />
+          {form.confirm && form.confirm !== form.password && (
+            <span className="mt-1 block text-xs font-normal text-[#b3261e]">Passwords do not match.</span>
+          )}
         </label>
 
         {error && <p role="alert" className="text-sm text-[#b3261e]">{error}</p>}

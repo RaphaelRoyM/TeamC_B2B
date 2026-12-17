@@ -4,6 +4,8 @@ import { KeyRound, LogOut, Pencil } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
 import { btnGhost, btnPrimary, input } from '../styles/ui'
+import { PasswordInput, PasswordChecklist } from '../components/PasswordField'
+import { passwordError } from '../lib/password'
 
 const head = { count: 'exact' as const, head: true }
 const date = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { dateStyle: 'medium' })
@@ -77,9 +79,8 @@ export default function ProfilePage() {
     e.preventDefault()
     const email = user?.email ?? d?.email
     if (!email) return
-    if (pw.next.length < 8) return setPwError('New password must be at least 8 characters.')
-    if (pw.next !== pw.confirm) return setPwError('The new passwords do not match.')
-    if (pw.next === pw.current) return setPwError('The new password must be different from the current one.')
+    const pwProblem = passwordError(pw.next)
+    if (pwProblem) return setPwError(pwProblem)
     if (!navigator.onLine) return setPwError("You're offline. Connect to the internet to change your password.")
     setPwBusy(true); setPwError('')
     // Confirm the current password before changing it
@@ -171,14 +172,17 @@ export default function ProfilePage() {
             {pwOpen && (
               <form onSubmit={changePassword} className="mt-3 space-y-3">
                 <label className="block text-sm font-medium">Current password
-                  <input required type="password" autoComplete="current-password" className={`${input} mt-1`} value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} />
+                  <PasswordInput required autoComplete="current-password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} />
                 </label>
                 <label className="block text-sm font-medium">New password
-                  <input required type="password" autoComplete="new-password" minLength={8} className={`${input} mt-1`} value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} />
-                  <span className="mt-1 block text-xs font-normal text-[#4b5963]">At least 8 characters.</span>
+                  <PasswordInput required autoComplete="new-password" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} />
+                  <PasswordChecklist value={pw.next} />
                 </label>
                 <label className="block text-sm font-medium">Confirm new password
-                  <input required type="password" autoComplete="new-password" className={`${input} mt-1`} value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} />
+                  <PasswordInput required autoComplete="new-password" value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} />
+                  {pw.confirm && pw.confirm !== pw.next && (
+                    <span className="mt-1 block text-xs font-normal text-[#b3261e]">Passwords do not match.</span>
+                  )}
                 </label>
                 {pwError && <p role="alert" className="text-sm text-[#b3261e]">{pwError}</p>}
                 <div className="flex gap-2">

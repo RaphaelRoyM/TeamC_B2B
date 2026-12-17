@@ -108,7 +108,7 @@ export default function EnquiryPage() {
 
   // History filter + sort
   const [statusFilter, setStatusFilter] = useState<Status | 'all'>('all')
-  const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'open'>('newest')
+  const [sortBy] = useState<'newest' | 'oldest' | 'open'>('newest')
 
   const statusCounts = useMemo(() => {
     const c: Partial<Record<Status, number>> = {}
