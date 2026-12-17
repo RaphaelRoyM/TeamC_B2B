@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { X } from 'lucide-react'
 import SearchBox from '../components/SearchBox'
 import { useStore } from './Store'
 import { useAuth } from '../lib/auth'
@@ -8,6 +9,11 @@ import { productImages } from '../data/images'
 import { btnPrimary, input } from '../styles/ui'
 
 const PAGE = 20
+
+const chip = (on: boolean) =>
+  `inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2F4858] ${
+    on ? 'border-[#2F4858] bg-[#2F4858] text-white' : 'border-[#c9d0d3] bg-white text-[#1F2A33] hover:bg-[#e6ebed]'
+  }`
 
 export default function ProductListPage() {
   const [params, setParams] = useSearchParams()
@@ -19,22 +25,41 @@ export default function ProductListPage() {
   const { products, categories, loading, error } = useCatalogue()
   const signedIn = role !== 'guest'
   const q = params.get('q') ?? '', category = params.get('category') ?? '', sort = params.get('sort') ?? 'name'
+  const t = q.trim().toLowerCase()
 
-  const brands = useMemo(() => [...new Set(products.map((p) => p.brand).filter(Boolean) as string[])].sort(), [products])
   const unit = (p: (typeof products)[number]) => (approvedDealer && p.dealerPrice != null ? p.dealerPrice : p.price)
 
-  const list = useMemo(() => {
+  // 1. Products in the selected category
+  const inCategory = useMemo(() => {
     const ids = category ? categoryIdsFor(categories, category) : null
-    const t = q.trim().toLowerCase()
-    const out = products.filter((p) =>
-      (!ids || (p.categoryId && ids.includes(p.categoryId))) &&
-      (!pickedBrands.length || (p.brand && pickedBrands.includes(p.brand))) &&
+    return products.filter((p) => !ids || (p.categoryId && ids.includes(p.categoryId)))
+  }, [products, categories, category])
+
+  // 2. Brands available in that category (matching the search text), with counts
+  const brandCounts = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const p of inCategory) {
+      if (!p.brand) continue
+      if (t && !`${p.name} ${p.sku}`.toLowerCase().includes(t)) continue
+      m.set(p.brand, (m.get(p.brand) ?? 0) + 1)
+    }
+    return m
+  }, [inCategory, t])
+  const brands = useMemo(() => [...brandCounts.keys()].sort((a, b) => a.localeCompare(b)), [brandCounts])
+
+  // Picked brands that don't exist in this category are ignored automatically
+  const activeBrands = useMemo(() => pickedBrands.filter((b) => brandCounts.has(b)), [pickedBrands, brandCounts])
+  const brandKey = activeBrands.join('|')
+
+  const list = useMemo(() => {
+    const out = inCategory.filter((p) =>
+      (!activeBrands.length || (p.brand && activeBrands.includes(p.brand))) &&
       (!t || `${p.name} ${p.sku}`.toLowerCase().includes(t)))
     return out.sort((a, b) => sort === 'price-asc' ? unit(a) - unit(b) : sort === 'price-desc' ? unit(b) - unit(a) : a.name.localeCompare(b.name))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inCategory, t, sort, brandKey, approvedDealer])
 
-  }, [products, categories, q, category, sort, pickedBrands, approvedDealer])
-
-  useEffect(() => setShown(PAGE), [q, category, sort, pickedBrands])
+  useEffect(() => setShown(PAGE), [q, category, sort, brandKey])
   useEffect(() => {
     const el = sentinel.current
     if (!el) return
@@ -44,40 +69,87 @@ export default function ProductListPage() {
   }, [list])
 
   const set = (k: string, v: string) => { const n = new URLSearchParams(params); v ? n.set(k, v) : n.delete(k); setParams(n, { replace: true }) }
+  const toggleBrand = (b: string) => setPickedBrands((cur) => (cur.includes(b) ? cur.filter((x) => x !== b) : [...cur, b]))
+  const clearAll = () => { set('category', ''); setPickedBrands([]) }
+
   const tops = categories.filter((c) => !c.parent_id)
+  const categoryName = categories.find((c) => String(c.id) === category)?.name
+  const hasFilters = !!category || activeBrands.length > 0
 
   return (
     <div className="space-y-3 p-4 md:p-8">
       <div className="md:max-w-xl"><SearchBox value={q} onChange={(v) => set('q', v)} /></div>
 
-      <div className="grid gap-2 sm:grid-cols-2">
-        <select aria-label="Category" className={input} value={category} onChange={(e) => set('category', e.target.value)}>
-          <option value="">All categories</option>
-          {tops.map((t) => (
-            <optgroup key={t.id} label={t.name}>
-              <option value={t.id}>All {t.name}</option>
-              {categories.filter((c) => c.parent_id === t.id).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </optgroup>
-          ))}
-        </select>
-        <select aria-label="Sort by" className={input} value={sort} onChange={(e) => set('sort', e.target.value)}>
-          <option value="name">Name A to Z</option><option value="price-asc">Price: low to high</option><option value="price-desc">Price: high to low</option>
-        </select>
-      </div>
+      {/* Filters */}
+      <section aria-label="Filters" className="space-y-3 rounded-lg border border-[#c9d0d3] bg-white p-3 md:p-4">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block">
+            <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-[#4b5963]">Category</span>
+            <select className={input} value={category} onChange={(e) => set('category', e.target.value)}>
+              <option value="">All categories</option>
+              {tops.map((c) => (
+                <Fragment key={c.id}>
+                  <option value={c.id}>{c.name}</option>
+                  {categories.filter((s) => s.parent_id === c.id).map((s) => (
+                    <option key={s.id} value={s.id}>{'\u00A0\u00A0\u00A0'}{s.name}</option>
+                  ))}
+                </Fragment>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-[#4b5963]">Sort by</span>
+            <select className={input} value={sort} onChange={(e) => set('sort', e.target.value)}>
+              <option value="name">Name A to Z</option>
+              <option value="price-asc">Price: low to high</option>
+              <option value="price-desc">Price: high to low</option>
+            </select>
+          </label>
+        </div>
 
-      {brands.length > 0 && (
-        <details className="rounded-md border border-[#c9d0d3] bg-white p-3">
-          <summary className="min-h-11 cursor-pointer font-semibold leading-[2.75rem]">Brands{pickedBrands.length > 0 && ` (${pickedBrands.length})`}</summary>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3">
-            {brands.map((b) => (
-              <label key={b} className="flex min-h-11 items-center gap-3 text-sm">
-                <input type="checkbox" className="size-5" checked={pickedBrands.includes(b)}
-                  onChange={() => setPickedBrands((cur) => cur.includes(b) ? cur.filter((x) => x !== b) : [...cur, b])} />{b}
-              </label>
-            ))}
+        {brands.length > 0 && (
+          <div>
+            <div className="mb-1.5 flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wide text-[#4b5963]">
+                Brand{categoryName ? ` in ${categoryName}` : ''}
+              </span>
+              {activeBrands.length > 0 && (
+                <button type="button" onClick={() => setPickedBrands([])} className="min-h-10 px-2 text-sm font-medium text-[#2F4858] underline">
+                  Clear brands
+                </button>
+              )}
+            </div>
+            <div className="flex max-h-40 flex-wrap gap-2 overflow-y-auto pr-1" role="group" aria-label="Filter by brand">
+              {brands.map((b) => {
+                const on = activeBrands.includes(b)
+                return (
+                  <button key={b} type="button" aria-pressed={on} onClick={() => toggleBrand(b)} className={chip(on)}>
+                    {b}
+                    <span className={`text-xs ${on ? 'text-white/70' : 'text-[#4b5963]'}`}>{brandCounts.get(b)}</span>
+                  </button>
+                )
+              })}
+            </div>
           </div>
-        </details>
-      )}
+        )}
+
+        {hasFilters && (
+          <div className="flex flex-wrap items-center gap-2 border-t border-[#e6ebed] pt-3">
+            <span className="text-sm text-[#4b5963]">Active:</span>
+            {category && (
+              <button type="button" onClick={() => set('category', '')} className="inline-flex min-h-9 items-center gap-1 rounded-full bg-[#F2B705]/25 px-3 text-sm font-medium text-[#1F2A33]">
+                {categoryName ?? 'Category'} <X size={14} aria-label="Remove category filter" />
+              </button>
+            )}
+            {activeBrands.map((b) => (
+              <button key={b} type="button" onClick={() => toggleBrand(b)} className="inline-flex min-h-9 items-center gap-1 rounded-full bg-[#F2B705]/25 px-3 text-sm font-medium text-[#1F2A33]">
+                {b} <X size={14} aria-label={`Remove ${b} filter`} />
+              </button>
+            ))}
+            <button type="button" onClick={clearAll} className="ml-auto min-h-9 px-2 text-sm font-semibold text-[#2F4858] underline">Clear all</button>
+          </div>
+        )}
+      </section>
 
       {error && <p role="alert" className="text-sm text-[#b3261e]">{error}</p>}
       {loading && products.length === 0 && <p>Loading products…</p>}
