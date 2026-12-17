@@ -130,7 +130,7 @@ export default function HomePage() {
                   <Link to={`/product/${p.sku}`} className="flex-1 px-1">
                     <span className="block font-semibold leading-snug">{p.name}</span>
                     {signedIn && <span className="block text-sm text-[#4b5963]">{p.sku}{p.brand && ` · ${p.brand}`}</span>}
-                    {approvedDealer && p.dealerPrice != null ? (
+                    {approvedDealer && p.dealerPrice != null && p.dealerPrice < p.price ? (
                       <>
                         <span className="block font-bold">{inr(p.dealerPrice)} <span className="text-xs font-normal text-[#4b5963]">your price</span></span>
                         <span className="block text-sm text-[#4b5963] line-through">{inr(p.price)}</span>
