@@ -17,7 +17,7 @@ type Status = 'new' | 'in_progress' | 'accepted' | 'rejected' | 'closed'
 
 const statusInfo: Record<Status, { text: string; cls: string }> = {
   new:         { text: 'Sent',     cls: 'bg-[#F2B705] text-[#1F2A33]' },
-  in_progress: { text: 'Accepted', cls: 'bg-[#cfe3d6] text-[#1d4d2f]' },
+  in_progress: { text: 'In progress', cls: 'bg-[#dbe7f3] text-[#1d3d5f]' },
   accepted:    { text: 'Accepted', cls: 'bg-[#cfe3d6] text-[#1d4d2f]' },
   rejected:    { text: 'Rejected', cls: 'bg-[#f3d4d1] text-[#8a1c14]' },
   closed:      { text: 'Closed',   cls: 'bg-[#dfe4e6] text-[#4b5963]' },
@@ -96,7 +96,17 @@ export default function EnquiryPage() {
   }, [user])
 
   useEffect(() => { loadHistory() }, [loadHistory])
-
+  useEffect(() => {
+    if (!user) return
+    const ch = supabase.channel(`my-enquiries-${user.id}`)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'enquiries', filter: `created_by=eq.${user.id}` },
+        (p) => {
+          const n = p.new as { id: string; status: Status }
+          setHistory((cur) => cur?.map((x) => (x.id === n.id ? { ...x, status: n.status } : x)) ?? cur)
+        })
+      .subscribe()
+    return () => { supabase.removeChannel(ch) }
+  }, [user])
   // Reload history after offline sync completes
   useEffect(() => { if (lastSynced > 0) loadHistory() }, [lastSynced])
 
@@ -309,7 +319,12 @@ export default function EnquiryPage() {
                         ))}
                         <li className="flex justify-between py-2 font-bold"><span>Total</span><span>{inr(sum)}</span></li>
                       </ul>
-                      {h.notes && <p className="whitespace-pre-line text-sm text-[#4b5963]">{h.notes}</p>}
+                      {h.notes && (
+                        <div className="rounded-md bg-[#f1f4f5] p-3">
+                          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#4b5963]">Your notes</p>
+                          <p className="whitespace-pre-line text-sm text-[#1F2A33]">{h.notes}</p>
+                        </div>
+                      )}
 
                       {user && (
                         <div className="space-y-2 border-t border-[#e6ebed] pt-3">
@@ -322,6 +337,7 @@ export default function EnquiryPage() {
                             />
                           ) : (
                             <p className="rounded-md bg-[#f1f4f5] p-3 text-sm text-[#4b5963]">
+                              
                               {chatNote[h.status as keyof typeof chatNote] ?? 'Chat is not available for this enquiry.'}
                             </p>
                           )}

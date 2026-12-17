@@ -27,7 +27,7 @@ const badge: Record<Status, string> = {
   closed: 'bg-[#dfe4e6] text-[#4b5963]',
 }
 const blocked: Record<Status, Status[]> = {
-  new: [],
+  new: ['accepted', 'rejected', 'closed'],
   in_progress: ['new'],
   accepted: ['new', 'rejected','in_progress'],
   rejected: ['accepted', 'closed','in_progress'],
