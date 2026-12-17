@@ -65,7 +65,7 @@ export default function ProductDetailPage() {
         <h1 className="text-xl font-bold md:mt-12">{p.name}</h1>
         {signedIn && <p className="text-sm text-[#4b5963]">SKU {p.sku}{p.brand && ` · ${p.brand}`}{p.category && ` · ${p.category}`}</p>}
 
-        {approvedDealer && p.dealerPrice != null ? (
+        {approvedDealer && p.dealerPrice != null && p.dealerPrice < p.price ? (
           <p><span className="text-2xl font-bold">{inr(p.dealerPrice)}</span> <span className="text-sm text-[#4b5963]">your price</span> <span className="ml-2 text-[#4b5963] line-through">{inr(p.price)}</span></p>
         ) : <p className="text-2xl font-bold">{inr(p.price)}</p>}
 

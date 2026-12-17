@@ -44,7 +44,10 @@ export default function ProductListPage() {
     }
   }
 
-  const unit = (p: (typeof products)[number]) => (approvedDealer && p.dealerPrice != null ? p.dealerPrice : p.price)
+  const hasWholesaleDiscount = (p: (typeof products)[number]) =>
+    approvedDealer && p.dealerPrice != null && p.dealerPrice < p.price
+  const unit = (p: (typeof products)[number]) =>
+    approvedDealer && p.dealerPrice != null && p.dealerPrice < p.price ? p.dealerPrice : p.price
 
   // 1. Products in the selected category
   const inCategory = useMemo(() => {
@@ -181,7 +184,7 @@ export default function ProductListPage() {
               <Link to={`/product/${p.sku}`} className="min-w-0 flex-1">
                 <span className="block font-semibold leading-snug">{p.name}</span>
                 {signedIn && <span className="block truncate text-sm text-[#4b5963]">{p.sku}{p.brand && ` · ${p.brand}`}</span>}
-                <span className="block font-bold">{inr(unit(p))}{approvedDealer && p.dealerPrice != null && <span className="ml-1 text-xs font-normal text-[#4b5963] line-through">{inr(p.price)}</span>}</span>
+                <span className="block font-bold">{inr(unit(p))}{hasWholesaleDiscount(p) && <span className="ml-1 text-xs font-normal text-[#4b5963] line-through">{inr(p.price)}</span>}</span>
                 {signedIn && <span className={`block text-xs font-medium ${stock.cls}`}>{stock.text}</span>}
               </Link>
               {signedIn && <button className={btnPrimary} onClick={() => add(p.sku)}>Add</button>}

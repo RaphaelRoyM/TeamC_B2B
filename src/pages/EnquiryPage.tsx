@@ -108,7 +108,7 @@ export default function EnquiryPage() {
 
   // History filter + sort
   const [statusFilter, setStatusFilter] = useState<Status | 'all'>('all')
-  const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'open'>('newest')
+  const [sortBy] = useState<'newest' | 'oldest' | 'open'>('newest')
 
   const statusCounts = useMemo(() => {
     const c: Partial<Record<Status, number>> = {}
@@ -466,16 +466,6 @@ export default function EnquiryPage() {
                   )
                 })}
               </div>
-              <select
-                aria-label="Sort enquiries"
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-                className={input}
-              >
-                <option value="newest">Newest first</option>
-                <option value="oldest">Oldest first</option>
-                <option value="open">Open first</option>
-              </select>
             </div>
           )}
 
