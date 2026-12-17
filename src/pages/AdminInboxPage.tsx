@@ -3,9 +3,9 @@ import { ArrowLeft, RefreshCw } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
 import EnquiryChat from '../components/EnquiryChat'
-import { btnGhost, input } from '../styles/ui'
+import { btnGhost, btnPrimary, input } from '../styles/ui'
 
-type Status = 'new' | 'quoted' | 'closed'
+type Status = 'new' | 'in_progress' | 'accepted' | 'rejected' | 'closed'
 type Enquiry = {
   id: string
   notes: string | null
@@ -17,11 +17,25 @@ type Enquiry = {
   enquiry_items: { id: string; product_name_snapshot: string; sku_snapshot: string; requested_qty: number; unit_price_snapshot: number }[]
 }
 
-const STATUSES: Status[] = ['new', 'quoted', 'closed']
-const cap = (s: string) => s[0].toUpperCase() + s.slice(1)
+// Statuses an admin can pick. Old 'in_progress' rows are treated as Accepted.
+const STATUSES: Status[] = ['new', 'accepted', 'rejected', 'closed']
+const label: Record<Status, string> = { new: 'New', in_progress: 'Accepted', accepted: 'Accepted', rejected: 'Rejected', closed: 'Closed' }
+const badge: Record<Status, string> = {
+  new: 'bg-[#F2B705] text-[#1F2A33]',
+  in_progress: 'bg-[#cfe3d6] text-[#1d4d2f]',
+  accepted: 'bg-[#cfe3d6] text-[#1d4d2f]',
+  rejected: 'bg-[#f3d4d1] text-[#8a1c14]',
+  closed: 'bg-[#dfe4e6] text-[#4b5963]',
+}
+const chatNote: Record<'new' | 'rejected' | 'closed', string> = {
+  new: 'Accept this enquiry to open the chat with the customer.',
+  rejected: 'This enquiry was rejected, so chat is not available.',
+  closed: 'This enquiry is closed, so chat is not available.',
+}
+const canChatWith = (s: Status) => s === 'in_progress' || s === 'accepted'
+
 const inr = (n: number) => '₹' + n.toLocaleString('en-IN')
 const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
-const badge: Record<Status, string> = { new: 'bg-[#F2B705] text-[#1F2A33]', quoted: 'bg-[#cfe3d6] text-[#1d4d2f]', closed: 'bg-[#dfe4e6] text-[#4b5963]' }
 
 export default function AdminInboxPage() {
   const { user } = useAuth()
@@ -47,24 +61,21 @@ export default function AdminInboxPage() {
   }, [])
   useEffect(() => { load() }, [load])
 
-  const visible = useMemo(() => rows.filter((r) => filter === 'all' || r.status === filter), [rows, filter])
+  const visible = useMemo(
+    () => rows.filter((r) => filter === 'all' || r.status === filter || (filter === 'accepted' && r.status === 'in_progress')),
+    [rows, filter],
+  )
   const sel = rows.find((r) => r.id === selId) ?? null
   const total = sel?.enquiry_items.reduce((n, i) => n + i.unit_price_snapshot * i.requested_qty, 0) ?? 0
 
   const setStatus = async (id: string, status: Status) => {
     if (status === 'closed' && !window.confirm('Close this enquiry? The chat messages will be permanently deleted.')) return
+    if (status === 'rejected' && !window.confirm('Reject this enquiry? The customer will not be able to chat about it.')) return
     setSaving(true); setError('')
     const { error: err } = await supabase.from('enquiries').update({ status }).eq('id', id)
     setSaving(false)
     if (err) return setError('Could not update the status. Please try again.')
     setRows((cur) => cur.map((r) => (r.id === id ? { ...r, status } : r)))
-  }
-
-  // The first staff message on a new enquiry marks it as quoted.
-  const afterStaffMessage = async () => {
-    if (!sel || sel.status !== 'new') return
-    const { error: err } = await supabase.from('enquiries').update({ status: 'quoted' }).eq('id', sel.id)
-    if (!err) setRows((cur) => cur.map((r) => (r.id === sel.id ? { ...r, status: 'quoted' } : r)))
   }
 
   return (
@@ -77,7 +88,7 @@ export default function AdminInboxPage() {
           <div className="mb-2 flex gap-2">
             <select aria-label="Filter by status" className={input} value={filter} onChange={(e) => setFilter(e.target.value as Status | 'all')}>
               <option value="all">All enquiries</option>
-              {STATUSES.map((s) => <option key={s} value={s}>{cap(s)}</option>)}
+              {STATUSES.map((s) => <option key={s} value={s}>{label[s]}</option>)}
             </select>
             <button className={btnGhost} aria-label="Refresh" onClick={load}><RefreshCw size={20} aria-hidden /></button>
           </div>
@@ -90,7 +101,7 @@ export default function AdminInboxPage() {
                   className={`min-h-11 w-full rounded-md p-2 text-left ${r.id === selId ? 'bg-[#e6ebed]' : 'hover:bg-[#f0f2f3]'}`}>
                   <span className="flex items-center justify-between gap-2">
                     <span className="truncate font-semibold">{r.customers?.shop_name ?? 'Unknown shop'}</span>
-                    <span className={`shrink-0 rounded-full px-2 text-xs font-semibold ${badge[r.status]}`}>{cap(r.status)}</span>
+                    <span className={`shrink-0 rounded-full px-2 text-xs font-semibold ${badge[r.status] ?? badge.new}`}>{label[r.status] ?? r.status}</span>
                   </span>
                   <span className="block text-sm text-[#4b5963]">{r.enquiry_items.length} items · {when(r.created_at)}</span>
                 </button>
@@ -119,18 +130,43 @@ export default function AdminInboxPage() {
                 ))}
                 <li className="flex justify-between py-2 font-bold"><span>Total</span><span>{inr(total)}</span></li>
               </ul>
-              {sel.notes && <p><span className="font-medium">Customer notes:</span> {sel.notes}</p>}
 
-              <label className="block text-sm font-medium">Status
-                <select className={`${input} mt-1`} value={sel.status} disabled={saving} onChange={(e) => setStatus(sel.id, e.target.value as Status)}>
-                  {STATUSES.map((s) => <option key={s} value={s}>{cap(s)}</option>)}
-                </select>
-              </label>
+              {sel.notes && (
+                <div className="rounded-md bg-[#f1f4f5] p-3">
+                  <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#4b5963]">Customer notes</p>
+                  <p className="whitespace-pre-line text-sm">{sel.notes}</p>
+                </div>
+              )}
 
+              {/* Status controls */}
+              <div className="space-y-2">
+                {sel.status === 'new' && (
+                  <div className="flex gap-2">
+                    <button type="button" className={`${btnPrimary} flex-1 disabled:opacity-60`} disabled={saving} onClick={() => setStatus(sel.id, 'accepted')}>Accept</button>
+                    <button type="button" className={`${btnGhost} flex-1 disabled:opacity-60`} disabled={saving} onClick={() => setStatus(sel.id, 'rejected')}>Reject</button>
+                  </div>
+                )}
+                <label className="block text-sm font-medium">Status
+                  <select className={`${input} mt-1`} value={sel.status === 'in_progress' ? 'accepted' : sel.status} disabled={saving}
+                    onChange={(e) => setStatus(sel.id, e.target.value as Status)}>
+                    {STATUSES.map((s) => <option key={s} value={s}>{label[s]}</option>)}
+                  </select>
+                </label>
+              </div>
+
+              {/* Chat: only for accepted enquiries */}
               {user && (
-                <EnquiryChat enquiryId={sel.id} ownerId={sel.created_by} userId={user.id} status={sel.status} viewer="staff"
-                  onSent={afterStaffMessage}
-                  onStatus={(st) => setRows((cur) => cur.map((r) => (r.id === sel.id ? { ...r, status: st } : r)))} />
+                <div className="space-y-2 border-t border-[#e6ebed] pt-3">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-[#4b5963]">Chat</p>
+                  {canChatWith(sel.status) ? (
+                    <EnquiryChat enquiryId={sel.id} ownerId={sel.created_by} userId={user.id} status={sel.status} viewer="staff"
+                      onStatus={(st) => setRows((cur) => cur.map((r) => (r.id === sel.id ? { ...r, status: st } : r)))} />
+                  ) : (
+                    <p className="rounded-md bg-[#f1f4f5] p-3 text-sm text-[#4b5963]">
+                      {chatNote[sel.status as keyof typeof chatNote] ?? 'Chat is not available for this enquiry.'}
+                    </p>
+                  )}
+                </div>
               )}
             </>
           )}

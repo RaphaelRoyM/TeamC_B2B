@@ -3,7 +3,7 @@ import { Send } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { btnPrimary, input } from '../styles/ui'
 
-type Status = 'new' | 'in_progress' | 'closed'
+type Status = 'new' | 'in_progress' | 'accepted' | 'rejected' | 'closed'
 type Msg = { id: string; responder_id: string; message: string; created_at: string }
 type Props = {
   enquiryId: string

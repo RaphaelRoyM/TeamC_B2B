@@ -8,18 +8,32 @@ import { inr, useCatalogue } from '../lib/Catalogue'
 import { useStore } from './Store'
 import { btnGhost, btnPrimary, input } from '../styles/ui'
 
-type Status = 'new' | 'in_progress' | 'closed'
+type Status = 'new' | 'in_progress' | 'accepted' | 'rejected' | 'closed'
+
+const statusInfo: Record<Status, { text: string; cls: string }> = {
+  new: { text: 'Sent', cls: 'bg-[#F2B705] text-[#1F2A33]' },
+  in_progress: { text: 'Accepted', cls: 'bg-[#cfe3d6] text-[#1d4d2f]' },
+  accepted: { text: 'Accepted', cls: 'bg-[#cfe3d6] text-[#1d4d2f]' },
+  rejected: { text: 'Rejected', cls: 'bg-[#f3d4d1] text-[#8a1c14]' },
+  closed: { text: 'Closed', cls: 'bg-[#dfe4e6] text-[#4b5963]' },
+}
+
+// Chat is open only for these statuses
+const canChatWith = (s: Status) => s === 'in_progress' || s === 'accepted'
+
+// Shown instead of the chat for every other status
+const chatNote: Record<Exclude<Status, 'in_progress' | 'accepted'>, string> = {
+  new: 'Chat opens once the distributor accepts your enquiry.',
+  rejected: 'This enquiry was rejected, so chat is not available.',
+  closed: 'This enquiry is closed, so chat is not available.',
+}
+
 type Enq = {
   id: string; notes: string | null; status: Status; created_at: string
   enquiry_items: { id: string; product_name_snapshot: string; sku_snapshot: string; requested_qty: number; unit_price_snapshot: number }[]
 }
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
-const statusInfo: Record<Status, { text: string; cls: string }> = {
-  new: { text: 'Sent', cls: 'bg-[#F2B705] text-[#1F2A33]' },
-  in_progress: { text: 'Replied', cls: 'bg-[#cfe3d6] text-[#1d4d2f]' },
-  closed: { text: 'Closed', cls: 'bg-[#dfe4e6] text-[#4b5963]' },
-}
 
 function friendly(message: string) {
   if (/not approved|not active/i.test(message)) return 'Your dealer account is not approved yet. You can send enquiries once the distributor approves it.'
@@ -32,7 +46,9 @@ export default function EnquiryPage() {
   const { user, role, approvedDealer } = useAuth()
   const { products } = useCatalogue()
   const [tab, setTab] = useState<'cart' | 'history'>(() => (items.length ? 'cart' : 'history'))
-  const [form, setForm] = useState({ name: '', phone: '', notes: '' })
+  const [extraNotes, setExtraNotes] = useState('')
+  const [profile, setProfile] = useState<{ name: string; phone: string } | null>(null)
+  const [profileError, setProfileError] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [sent, setSent] = useState<{ ref: string; summary: string } | null>(null)
@@ -56,26 +72,39 @@ export default function EnquiryPage() {
   }, [user])
   useEffect(() => { loadHistory() }, [loadHistory])
 
+  useEffect(() => {
+    setProfile(null); setProfileError('')
+    if (!user) return
+    let off = false
+    supabase.from('profiles').select('name, phone').eq('id', user.id).single()
+      .then(({ data, error: err }) => {
+        if (off) return
+        if (err || !data) setProfileError('Could not load your account details. Please try again.')
+        else setProfile({ name: data.name ?? '', phone: data.phone ?? '' })
+      })
+    return () => { off = true }
+  }, [user])
+
   const lines = items.map((i) => ({ ...i, p: products.find((x) => x.sku === i.sku) }))
   const unit = (p: NonNullable<(typeof lines)[number]['p']>) => (approvedDealer && p.dealerPrice != null ? p.dealerPrice : p.price)
   const total = lines.reduce((n, l) => n + (l.p ? unit(l.p) * l.qty : 0), 0)
-  const summary = `Enquiry from ${form.name}:\n` + lines.filter((l) => l.p).map((l) => `${l.qty} x ${l.p!.name} (${l.sku})`).join('\n')
+  const summary = `Enquiry from ${profile?.name ?? ''}:\n` + lines.filter((l) => l.p).map((l) => `${l.qty} x ${l.p!.name} (${l.sku})`).join('\n')
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     setError('')
-    
     if (!navigator.onLine) return setError("You're offline. Your enquiry is still in the cart. Send it when you're back online.")
+    if (!profile?.name) return setError('Your account has no name on file. Please update your profile first.')
     const sendable = lines.filter((l) => l.p).map((l) => ({ product_id: l.p!.id, quantity: l.qty }))
     if (!sendable.length) return setError('None of these products are available any more. Remove them and add others.')
-    const notes = [`Customer: ${form.name.trim()}`, form.phone.trim() && `Phone: ${form.phone.trim()}`, form.notes.trim()].filter(Boolean).join('\n')
+    const notes = [`Customer: ${profile.name}`, profile.phone && `Phone: ${profile.phone}`, extraNotes.trim()].filter(Boolean).join('\n')
 
     setBusy(true)
     const { data, error: err } = await supabase.rpc('submit_enquiry', { p_items: sendable, p_notes: notes })
     setBusy(false)
     if (err) return setError(friendly(err.message))
     setSent({ ref: String(data).slice(0, 8).toUpperCase(), summary })
-    clear(); setForm({ name: '', phone: '', notes: '' })
+    clear(); setExtraNotes('')
     setTab('history'); loadHistory()
   }
 
@@ -121,15 +150,22 @@ export default function EnquiryPage() {
             <li className="flex justify-between px-3 font-bold"><span>Estimated total</span><span>{inr(total)}</span></li>
           </ul>
 
-          <label className="block text-sm font-medium">Customer name<input required className={`${input} mt-1`} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
-          <label className="block text-sm font-medium">Phone<input className={`${input} mt-1`} type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></label>
-          <label className="block text-sm font-medium">Notes<textarea className={`${input} mt-1 min-h-24 py-2`} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
+          <label className="block text-sm font-medium">Customer name
+            <input readOnly aria-readonly="true" className={`${input} mt-1 cursor-not-allowed bg-[#f1f4f5] text-[#4b5963]`} value={profile?.name ?? ''} placeholder={profile ? '' : 'Loading…'} />
+          </label>
+          <label className="block text-sm font-medium">Phone
+            <input readOnly aria-readonly="true" className={`${input} mt-1 cursor-not-allowed bg-[#f1f4f5] text-[#4b5963]`} type="tel" value={profile?.phone ?? ''} placeholder={profile ? '' : 'Loading…'} />
+          </label>
+          {profileError && <p role="alert" className="text-sm text-[#b3261e]">{profileError}</p>}
+          <label className="block text-sm font-medium">Notes
+            <textarea className={`${input} mt-1 min-h-24 py-2`} value={extraNotes} onChange={(e) => setExtraNotes(e.target.value)} />
+          </label>
 
           {role === 'dealer' && !approvedDealer && <p className="text-sm">Your shop is awaiting approval. You can send enquiries once it is approved.</p>}
           {(role === 'staff' || role === 'admin') && <p className="text-sm">Staff accounts can't send enquiries. Sign in with an approved dealer account to submit.</p>}
           {error && <p role="alert" className="text-sm text-[#b3261e]">{error}</p>}
 
-          <button className={`${btnPrimary} w-full disabled:opacity-60`} type="submit" disabled={busy || !approvedDealer}>{busy ? 'Sending…' : 'Submit enquiry'}</button>
+          <button className={`${btnPrimary} w-full disabled:opacity-60`} type="submit" disabled={busy || !approvedDealer || !profile?.name}>{busy ? 'Sending…' : 'Submit enquiry'}</button>
           <a className={`${btnGhost} w-full`} href={`https://wa.me/?text=${encodeURIComponent(summary)}`} target="_blank" rel="noreferrer">Share on WhatsApp</a>
         </form>
       ))}
@@ -137,7 +173,7 @@ export default function EnquiryPage() {
       {tab === 'history' && (
         <section className="space-y-3">
           <div className="flex items-center justify-between">
-            <p className="text-sm text-[#4b5963]">Your sent enquiries. Chat with us about each quote.</p>
+            <p className="text-sm text-[#4b5963]">Your sent enquiries. Chat opens once an enquiry is accepted.</p>
             <button type="button" className={btnGhost} aria-label="Refresh enquiries" onClick={loadHistory}><RefreshCw size={18} aria-hidden /></button>
           </div>
           {histError && <p role="alert" className="text-sm text-[#b3261e]">{histError}</p>}
@@ -148,6 +184,8 @@ export default function EnquiryPage() {
             {history?.map((h) => {
               const sum = h.enquiry_items.reduce((n, i) => n + i.unit_price_snapshot * i.requested_qty, 0)
               const open = openId === h.id
+              const st = statusInfo[h.status] ?? statusInfo.new
+              const chatOpen = canChatWith(h.status)
               return (
                 <li key={h.id} className="rounded-md bg-white">
                   <button type="button" aria-expanded={open} onClick={() => setOpenId(open ? null : h.id)}
@@ -157,13 +195,14 @@ export default function EnquiryPage() {
                       <span className="block text-sm text-[#4b5963]">{when(h.created_at)} · {h.enquiry_items.length} items</span>
                     </span>
                     <span className="flex shrink-0 items-center gap-2">
-                      <span className={`rounded-full px-3 py-1 text-xs font-semibold ${statusInfo[h.status].cls}`}>{statusInfo[h.status].text}</span>
+                      <span className={`rounded-full px-3 py-1 text-xs font-semibold ${st.cls}`}>{st.text}</span>
                       <ChevronDown size={18} aria-hidden className={open ? 'rotate-180' : ''} />
                     </span>
                   </button>
 
                   {open && (
-                    <div className="space-y-3 border-t border-[#e6ebed] p-3">
+                    <div className="space-y-4 border-t border-[#e6ebed] p-3">
+                      {/* Items */}
                       <ul className="divide-y divide-[#e6ebed] text-sm">
                         {h.enquiry_items.map((i) => (
                           <li key={i.id} className="flex justify-between gap-3 py-2">
@@ -173,11 +212,28 @@ export default function EnquiryPage() {
                         ))}
                         <li className="flex justify-between py-2 font-bold"><span>Total</span><span>{inr(sum)}</span></li>
                       </ul>
-                      {h.notes && <p className="whitespace-pre-line text-sm text-[#4b5963]">{h.notes}</p>}
 
+                      {/* Notes sent with the enquiry: separate block, shown before the chat */}
+                      {h.notes && (
+                        <div className="rounded-md bg-[#f1f4f5] p-3">
+                          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#4b5963]">Your notes</p>
+                          <p className="whitespace-pre-line text-sm text-[#1F2A33]">{h.notes}</p>
+                        </div>
+                      )}
+
+                      {/* Chat section: appears only when accepted / in progress */}
                       {user && (
-                        <EnquiryChat enquiryId={h.id} ownerId={user.id} userId={user.id} status={h.status} viewer="dealer"
-                          onStatus={(s) => setHistory((cur) => cur?.map((x) => (x.id === h.id ? { ...x, status: s } : x)) ?? cur)} />
+                        <div className="space-y-2 border-t border-[#e6ebed] pt-3">
+                          <p className="text-xs font-semibold uppercase tracking-wide text-[#4b5963]">Chat</p>
+                          {chatOpen ? (
+                            <EnquiryChat enquiryId={h.id} ownerId={user.id} userId={user.id} status={h.status} viewer="dealer"
+                              onStatus={(s) => setHistory((cur) => cur?.map((x) => (x.id === h.id ? { ...x, status: s } : x)) ?? cur)} />
+                          ) : (
+                            <p className="rounded-md bg-[#f1f4f5] p-3 text-sm text-[#4b5963]">
+                              {chatNote[h.status as keyof typeof chatNote] ?? 'Chat is not available for this enquiry.'}
+                            </p>
+                          )}
+                        </div>
                       )}
                     </div>
                   )}
