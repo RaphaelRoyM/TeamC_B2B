@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { X } from 'lucide-react'
 import SearchBox from '../components/SearchBox'
 import { useStore } from './Store'
@@ -23,9 +23,26 @@ export default function ProductListPage() {
   const { add } = useStore()
   const { role, approvedDealer } = useAuth()
   const { products, categories, loading, error } = useCatalogue()
+  const nav = useNavigate()
   const signedIn = role !== 'guest'
   const q = params.get('q') ?? '', category = params.get('category') ?? '', sort = params.get('sort') ?? 'name'
   const t = q.trim().toLowerCase()
+
+  /** On scan: navigate directly to the product if the code is an exact SKU or
+   *  barcode match; otherwise fall back to filtering the list. */
+  const handleScan = (code: string) => {
+    const c = code.trim()
+    const match = products.find(
+      (p) => p.sku === c || (p.barcode && p.barcode === c)
+    )
+    if (match) {
+      nav(`/product/${match.sku}`)
+    } else {
+      const n = new URLSearchParams(params)
+      c ? n.set('q', c) : n.delete('q')
+      setParams(n, { replace: true })
+    }
+  }
 
   const unit = (p: (typeof products)[number]) => (approvedDealer && p.dealerPrice != null ? p.dealerPrice : p.price)
 
@@ -78,7 +95,7 @@ export default function ProductListPage() {
 
   return (
     <div className="space-y-3 p-4 md:p-8">
-      <div className="md:max-w-xl"><SearchBox value={q} onChange={(v) => set('q', v)} /></div>
+      <div className="md:max-w-xl"><SearchBox value={q} onChange={(v) => set('q', v)} onScan={handleScan} /></div>
 
       {/* Filters */}
       <section aria-label="Filters" className="space-y-3 rounded-lg border border-[#c9d0d3] bg-white p-3 md:p-4">

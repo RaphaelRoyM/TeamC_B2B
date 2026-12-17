@@ -6,6 +6,7 @@ export type Category = { id: string; name: string; slug: string; parent_id: stri
 type Base = {
   id: string
   sku: string
+  barcode: string | null
   name: string
   description: string | null
   unit: string
@@ -34,6 +35,7 @@ type Row = Record<string, any>
 const toProduct = (r: Row): Base => ({
   id: r.id,
   sku: r.sku,
+  barcode: r.barcode ?? null,
   name: r.name,
   description: r.description,
   unit: r.unit ?? 'piece',
@@ -59,7 +61,7 @@ const writeCache = (s: Snapshot) => { try { localStorage.setItem(CACHE_KEY, JSON
 async function fetchCatalogue(): Promise<Snapshot> {
   const [p, c] = await Promise.all([
     supabase.from('products')
-      .select('id, sku, name, description, unit, actual_price, dealer_discount_percentage, specifications, category_id, brands(name), categories(name), inventory(quantity_available), product_images(image_url, sort_order)')
+      .select('id, sku, barcode, name, description, unit, actual_price, dealer_discount_percentage, specifications, category_id, brands(name), categories(name), inventory(quantity_available), product_images(image_url, sort_order)')
       .eq('status', 'active').order('name').limit(1000),
     supabase.from('categories').select('id, name, slug, parent_id').order('name'),
   ])
