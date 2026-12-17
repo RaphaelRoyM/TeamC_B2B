@@ -3,7 +3,7 @@ import { ArrowLeft, RefreshCw } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
 import EnquiryChat from '../components/EnquiryChat'
-import { btnGhost, btnPrimary, input } from '../styles/ui'
+import { btnGhost, input } from '../styles/ui'
 
 type Status = 'new' | 'in_progress' | 'accepted' | 'rejected' | 'closed'
 type Enquiry = {
@@ -17,21 +17,28 @@ type Enquiry = {
   enquiry_items: { id: string; product_name_snapshot: string; sku_snapshot: string; requested_qty: number; unit_price_snapshot: number }[]
 }
 
-// Statuses an admin can pick. Old 'in_progress' rows are treated as Accepted.
-const STATUSES: Status[] = ['new', 'accepted', 'rejected', 'closed']
-const label: Record<Status, string> = { new: 'New', in_progress: 'Accepted', accepted: 'Accepted', rejected: 'Rejected', closed: 'Closed' }
+const STATUSES: Status[] = ['new', 'in_progress', 'accepted', 'rejected', 'closed']
+const label: Record<Status, string> = { new: 'New', in_progress: 'In progress', accepted: 'Accepted', rejected: 'Rejected', closed: 'Closed' }
 const badge: Record<Status, string> = {
   new: 'bg-[#F2B705] text-[#1F2A33]',
-  in_progress: 'bg-[#cfe3d6] text-[#1d4d2f]',
+  in_progress: 'bg-[#dbe7f3] text-[#1d3d5f]',
   accepted: 'bg-[#cfe3d6] text-[#1d4d2f]',
   rejected: 'bg-[#f3d4d1] text-[#8a1c14]',
   closed: 'bg-[#dfe4e6] text-[#4b5963]',
 }
+const blocked: Record<Status, Status[]> = {
+  new: ['accepted', 'rejected', 'closed'],
+  in_progress: ['new'],
+  accepted: ['new', 'rejected','in_progress'],
+  rejected: ['accepted', 'closed', 'in_progress', 'new'],
+  closed: STATUSES, 
+}
 const chatNote: Record<'new' | 'rejected' | 'closed', string> = {
-  new: 'Accept this enquiry to open the chat with the customer.',
+  new: 'Set this enquiry to In progress or Accepted to open the chat with the customer.',
   rejected: 'This enquiry was rejected, so chat is not available.',
   closed: 'This enquiry is closed, so chat is not available.',
 }
+// Chat is open for these two statuses only
 const canChatWith = (s: Status) => s === 'in_progress' || s === 'accepted'
 
 const inr = (n: number) => '₹' + n.toLocaleString('en-IN')
@@ -61,10 +68,7 @@ export default function AdminInboxPage() {
   }, [])
   useEffect(() => { load() }, [load])
 
-  const visible = useMemo(
-    () => rows.filter((r) => filter === 'all' || r.status === filter || (filter === 'accepted' && r.status === 'in_progress')),
-    [rows, filter],
-  )
+  const visible = useMemo(() => rows.filter((r) => filter === 'all' || r.status === filter), [rows, filter])
   const sel = rows.find((r) => r.id === selId) ?? null
   const total = sel?.enquiry_items.reduce((n, i) => n + i.unit_price_snapshot * i.requested_qty, 0) ?? 0
 
@@ -73,8 +77,13 @@ export default function AdminInboxPage() {
     if (status === 'rejected' && !window.confirm('Reject this enquiry? The customer will not be able to chat about it.')) return
     setSaving(true); setError('')
     const { error: err } = await supabase.from('enquiries').update({ status }).eq('id', id)
+    const current = rows.find((r) => r.id === id)?.status
+    if (current && blocked[current].includes(status)) return
     setSaving(false)
-    if (err) return setError('Could not update the status. Please try again.')
+    if (err) {
+      console.error('status update failed', err)
+      return setError(`Could not update the status: ${err.message}`)
+    }
     setRows((cur) => cur.map((r) => (r.id === id ? { ...r, status } : r)))
   }
 
@@ -144,23 +153,17 @@ export default function AdminInboxPage() {
                 </div>
               )}
 
-              {/* Status controls */}
-              <div className="space-y-2">
-                {sel.status === 'new' && (
-                  <div className="flex gap-2">
-                    <button type="button" className={`${btnPrimary} flex-1 disabled:opacity-60`} disabled={saving} onClick={() => setStatus(sel.id, 'accepted')}>Accept</button>
-                    <button type="button" className={`${btnGhost} flex-1 disabled:opacity-60`} disabled={saving} onClick={() => setStatus(sel.id, 'rejected')}>Reject</button>
-                  </div>
-                )}
-                <label className="block text-sm font-medium">Status
-                  <select className={`${input} mt-1`} value={sel.status === 'in_progress' ? 'accepted' : sel.status} disabled={saving}
-                    onChange={(e) => setStatus(sel.id, e.target.value as Status)}>
-                    {STATUSES.map((s) => <option key={s} value={s}>{label[s]}</option>)}
-                  </select>
-                </label>
-              </div>
+              <label className="block text-sm font-medium">Status
+                <select className={`${input} mt-1`} value={sel.status} disabled={saving || sel.status === 'closed'}
+                  onChange={(e) => setStatus(sel.id, e.target.value as Status)}>
+                  {STATUSES.map((s) => (
+                    <option key={s} value={s} disabled={blocked[sel.status]?.includes(s)}>{label[s]}</option>
+                  ))}
+                </select>
+                {sel.status === 'closed' && <span className="mt-1 block text-xs font-normal text-[#4b5963]">A closed enquiry can't be changed.</span>}
+              </label>
 
-              {/* Chat: only for accepted enquiries */}
+              {/* Chat: only for In progress / Accepted */}
               {user && (
                 <div className="space-y-2 border-t border-[#e6ebed] pt-3">
                   <p className="text-xs font-semibold uppercase tracking-wide text-[#4b5963]">Chat</p>
