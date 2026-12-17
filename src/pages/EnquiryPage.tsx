@@ -8,7 +8,7 @@ import { inr, useCatalogue } from '../lib/Catalogue'
 import { useStore } from './Store'
 import { btnGhost, btnPrimary, input } from '../styles/ui'
 
-type Status = 'new' | 'quoted' | 'closed'
+type Status = 'new' | 'in_progress' | 'closed'
 type Enq = {
   id: string; notes: string | null; status: Status; created_at: string
   enquiry_items: { id: string; product_name_snapshot: string; sku_snapshot: string; requested_qty: number; unit_price_snapshot: number }[]
@@ -17,7 +17,7 @@ type Enq = {
 const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
 const statusInfo: Record<Status, { text: string; cls: string }> = {
   new: { text: 'Sent', cls: 'bg-[#F2B705] text-[#1F2A33]' },
-  quoted: { text: 'Replied', cls: 'bg-[#cfe3d6] text-[#1d4d2f]' },
+  in_progress: { text: 'Replied', cls: 'bg-[#cfe3d6] text-[#1d4d2f]' },
   closed: { text: 'Closed', cls: 'bg-[#dfe4e6] text-[#4b5963]' },
 }
 
