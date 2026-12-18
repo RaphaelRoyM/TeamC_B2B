@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import {
   Download, FileUp, X, CheckCircle2, AlertCircle,
-  Loader2, Trash2, ChevronDown, ChevronUp,
+  Loader2, Trash2, ChevronDown, ChevronUp, ImagePlus,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { btnGhost, btnPrimary, input } from '../styles/ui'
+
+const MAX_IMAGE_SIZE = 5 * 1024 * 1024
+const MAX_FILES = 8
 
 // ── Template ──────────────────────────────────────────────────────────────────
 
@@ -83,6 +86,8 @@ export type CsvRow = {
   stock: string
   status: string
   specs: { k: string; v: string }[]
+  // images to upload before saving
+  images: File[]
   // per-field errors
   fieldErrors: Record<string, string>
   // duplicate / db error shown after import attempt
@@ -152,6 +157,7 @@ function rawToRow(raw: Record<string, string>, rowNum: number): CsvRow {
     stock: raw.stock?.trim() ?? '',
     status: raw.status?.trim().toLowerCase() || 'active',
     specs,
+    images: [],
     fieldErrors: {},
     importError: '',
     status_import: 'pending',
@@ -387,6 +393,24 @@ export default function CsvUploadPanel({ onClose, onImported }: Props) {
       quantity_available: parseInt(row.stock, 10),
     })
 
+    // Upload images if any were attached
+    if (row.images.length > 0) {
+      await Promise.all(row.images.map(async (file, i) => {
+        const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_')
+        const path = `${row.sku.trim().toUpperCase()}/${Date.now()}-${i}-${safeName}`
+        const up = await supabase.storage
+          .from('product-images')
+          .upload(path, file, { contentType: file.type })
+        if (up.error) return
+        const url = supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl
+        await supabase.from('product_images').insert({
+          product_id: product.id,
+          image_url: url,
+          sort_order: i,
+        })
+      }))
+    }
+
     setRows((p) => p.map((r) => r.id === row.id
       ? { ...r, status_import: 'done', importError: '' } : r))
     return 'done'
@@ -528,6 +552,7 @@ export default function CsvUploadPanel({ onClose, onImported }: Props) {
                       <th className="p-2 font-medium min-w-[70px]">Stock *</th>
                       <th className="p-2 font-medium min-w-[80px]">Status *</th>
                       <th className="p-2 font-medium min-w-[80px]">Specs</th>
+                      <th className="p-2 font-medium min-w-[120px]">Images</th>
                       <th className="p-2 font-medium min-w-[120px]">Result</th>
                       <th className="p-2 font-medium w-8"></th>
                     </tr>
@@ -649,6 +674,71 @@ export default function CsvUploadPanel({ onClose, onImported }: Props) {
                               </button>
                             </td>
 
+                            {/* Images */}
+                            <td className="p-2">
+                              {isDone ? (
+                                <span className="text-xs text-[#4b5963]">
+                                  {r.images.length > 0 ? `${r.images.length} uploaded` : '—'}
+                                </span>
+                              ) : (
+                                <div className="space-y-1">
+                                  {/* Thumbnails */}
+                                  {r.images.length > 0 && (
+                                    <div className="flex flex-wrap gap-1">
+                                      {r.images.map((file, fi) => {
+                                        const url = URL.createObjectURL(file)
+                                        return (
+                                          <div key={fi} className="relative group">
+                                            <img
+                                              src={url}
+                                              alt={file.name}
+                                              className="size-10 rounded object-cover border border-[#e6ebed]"
+                                              onLoad={() => URL.revokeObjectURL(url)}
+                                            />
+                                            <button
+                                              type="button"
+                                              aria-label={`Remove image ${fi + 1}`}
+                                              onClick={() => {
+                                                const updated = r.images.filter((_, j) => j !== fi)
+                                                updateRow(r.id, { images: updated })
+                                              }}
+                                              className="absolute -top-1 -right-1 hidden group-hover:flex size-4 items-center justify-center rounded-full bg-[#b3261e] text-white"
+                                            >
+                                              <X size={8} aria-hidden />
+                                            </button>
+                                          </div>
+                                        )
+                                      })}
+                                    </div>
+                                  )}
+                                  {/* Upload button */}
+                                  {r.images.length < MAX_FILES && (
+                                    <label className="cursor-pointer inline-flex items-center gap-1 rounded-md border border-[#2F4858] px-2 py-1 text-xs text-[#2F4858] hover:bg-[#e6ebed] transition-colors">
+                                      <ImagePlus size={12} aria-hidden />
+                                      {r.images.length === 0 ? 'Add photos' : 'More'}
+                                      <input
+                                        type="file"
+                                        multiple
+                                        accept="image/*"
+                                        className="sr-only"
+                                        disabled={isImporting}
+                                        onChange={(e) => {
+                                          const incoming = Array.from(e.target.files ?? [])
+                                          const valid = incoming.filter(
+                                            (f) => f.type.startsWith('image/') && f.size <= MAX_IMAGE_SIZE
+                                          )
+                                          const room = MAX_FILES - r.images.length
+                                          const updated = [...r.images, ...valid.slice(0, room)]
+                                          updateRow(r.id, { images: updated })
+                                          e.target.value = ''
+                                        }}
+                                      />
+                                    </label>
+                                  )}
+                                </div>
+                              )}
+                            </td>
+
                             {/* Result */}
                             <td className="p-2">
                               {isDone ? (
@@ -693,7 +783,7 @@ export default function CsvUploadPanel({ onClose, onImported }: Props) {
                           {/* Specs expanded row */}
                           {specsExpanded && (
                             <tr key={`${r.id}-specs`} className="border-b border-[#e6ebed] bg-[#fafbfc]">
-                              <td colSpan={14} className="px-4 pb-3 pt-1">
+                              <td colSpan={15} className="px-4 pb-3 pt-1">
                                 <p className="mb-1 text-[10px] font-semibold text-[#4b5963] uppercase tracking-wide">
                                   Specifications
                                 </p>

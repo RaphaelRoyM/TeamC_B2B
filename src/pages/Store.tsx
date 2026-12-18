@@ -11,16 +11,37 @@ type Store = {
 const Ctx = createContext<Store>(null!)
 export const useStore = () => useContext(Ctx)
 
+const CART_KEY = 'pb_cart'
+
+const readCart = (): EnquiryItem[] => {
+  try { return JSON.parse(localStorage.getItem(CART_KEY) ?? '[]') } catch { return [] }
+}
+
+const writeCart = (items: EnquiryItem[]) => {
+  try { localStorage.setItem(CART_KEY, JSON.stringify(items)) } catch { /* storage full */ }
+}
+
 export function StoreProvider({ children }: { children: ReactNode }) {
-  const [dealer, setDealer] = useState(false) 
-  const [items, setItems] = useState<EnquiryItem[]>([])
+  const [dealer, setDealer] = useState(false)
+  const [items, setItems] = useState<EnquiryItem[]>(readCart)
+
+  const setItemsPersisted = (updater: EnquiryItem[] | ((cur: EnquiryItem[]) => EnquiryItem[])) => {
+    setItems((cur) => {
+      const next = typeof updater === 'function' ? updater(cur) : updater
+      writeCart(next)
+      return next
+    })
+  }
+
   const add = (sku: string, qty = 1) =>
-    setItems((cur) => cur.some((i) => i.sku === sku) ? cur.map((i) => i.sku === sku ? { ...i, qty: i.qty + qty } : i) : [...cur, { sku, qty }])
+    setItemsPersisted((cur) => cur.some((i) => i.sku === sku) ? cur.map((i) => i.sku === sku ? { ...i, qty: i.qty + qty } : i) : [...cur, { sku, qty }])
   const setQty = (sku: string, qty: number) =>
-    setItems((cur) => qty < 1 ? cur.filter((i) => i.sku !== sku) : cur.map((i) => i.sku === sku ? { ...i, qty } : i))
-  const remove = (sku: string) => setItems((cur) => cur.filter((i) => i.sku !== sku))
+    setItemsPersisted((cur) => qty < 1 ? cur.filter((i) => i.sku !== sku) : cur.map((i) => i.sku === sku ? { ...i, qty } : i))
+  const remove = (sku: string) => setItemsPersisted((cur) => cur.filter((i) => i.sku !== sku))
+  const clear = () => setItemsPersisted([])
+
   return (
-    <Ctx.Provider value={{ dealer, toggleDealer: () => setDealer((d) => !d), items, count: items.length, add, setQty, remove, clear: () => setItems([]) }}>
+    <Ctx.Provider value={{ dealer, toggleDealer: () => setDealer((d) => !d), items, count: items.length, add, setQty, remove, clear }}>
       {children}
     </Ctx.Provider>
   )
