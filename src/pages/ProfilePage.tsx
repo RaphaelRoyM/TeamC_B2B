@@ -6,6 +6,7 @@ import { useAuth } from '../lib/auth'
 import { btnGhost, btnPrimary, input } from '../styles/ui'
 import { PasswordInput, PasswordChecklist } from '../components/PasswordField'
 import { passwordError } from '../lib/password'
+import ConfirmDialog from '../components/ConfirmDialog'
 
 const head = { count: 'exact' as const, head: true }
 const date = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { dateStyle: 'medium' })
@@ -27,6 +28,8 @@ export default function ProfilePage() {
   const [counts, setCounts] = useState<{ all: number; open: number } | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [confirmOut, setConfirmOut] = useState(false)
+  const [outBusy, setOutBusy] = useState(false)
 
   // Edit profile
   const [editing, setEditing] = useState(false)
@@ -103,10 +106,18 @@ export default function ProfilePage() {
     <div className="mx-auto w-full max-w-2xl space-y-5 p-4 md:p-8">
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-2xl font-bold text-[#2F4858]">Profile</h1>
-        <button className={btnGhost} aria-label="Log out" onClick={async () => { await signOut(); nav('/') }}>
+        <button className={btnGhost} aria-label="Log out" onClick={() => setConfirmOut(true)}>
           <LogOut size={20} aria-hidden /><span className="ml-2 text-sm">Logout</span>
         </button>
       </div>
+
+      <ConfirmDialog
+        open={confirmOut} busy={outBusy}
+        title="Log out?" message="You will need to sign in again to continue."
+        confirmLabel="Log out"
+        onCancel={() => setConfirmOut(false)}
+        onConfirm={async () => { setOutBusy(true); await signOut(); setOutBusy(false); setConfirmOut(false); nav('/') }}
+      />
 
       {error && <p role="alert" className="text-sm text-[#b3261e]">{error}</p>}
       {notice && <p role="status" className="rounded-md bg-[#cfe3d6] px-3 py-2 text-sm text-[#1d4d2f]">{notice}</p>}
