@@ -262,7 +262,7 @@ export default function AdminProductsPage() {
   const toEditData = (r: Row): EditProductData => ({
     id: r.id,
     sku: r.sku,
-    barcode: null,
+    barcode: r.barcode,
     name: r.name,
     description: r.description,
     category_id: (one(r.categories) as { id?: string })?.id ?? '',
