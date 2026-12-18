@@ -220,12 +220,12 @@ export default function ProfilePage() {
         </>
       )}
 
-      {confirmOpen && (
+      {/* {confirmOpen && (
         <LogoutConfirm
           onConfirm={async () => { await signOut(); nav('/') }}
           onCancel={() => setConfirmOpen(false)}
         />
-      )}
+      )} */}
     </div>
   )
 }
