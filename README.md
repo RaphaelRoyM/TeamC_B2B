@@ -271,3 +271,9 @@ src/
 - Offline enquiry submissions are stored in IndexedDB.
 - Queued enquiries are synchronized automatically after the browser fires the `online` event.
 - Chat, authentication, live status updates, and database writes require connectivity.
+
+## Team
+
+- Raphael Roy
+- Mohammed Sahal
+- Janvi Prince
