@@ -24,6 +24,7 @@ const approvalText = {
 export default function ProfilePage() {
   const { user, role, isStaff, signOut } = useAuth()
   const nav = useNavigate()
+  const [confirmOpen, setConfirmOpen] = useState(false)
   const [d, setD] = useState<Details | null>(null)
   const [counts, setCounts] = useState<{ all: number; open: number } | null>(null)
   const [error, setError] = useState('')
@@ -217,6 +218,13 @@ export default function ProfilePage() {
 
           {isStaff && <Link to="/admin" className="inline-block min-h-11 underline">Go to admin dashboard</Link>}
         </>
+      )}
+
+      {confirmOpen && (
+        <LogoutConfirm
+          onConfirm={async () => { await signOut(); nav('/') }}
+          onCancel={() => setConfirmOpen(false)}
+        />
       )}
     </div>
   )
