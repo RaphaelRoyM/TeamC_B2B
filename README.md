@@ -299,18 +299,18 @@ src/
 
 ## Barcode handling
 
-**Packages:** `@zxing/library`, `@zxing/browser`
+**Package:** `@zxing/library`
 
 ### Camera detection
 
-1. When the scanner is opened, `decodeFromConstraints()` is called with `{ video: { facingMode: { ideal: 'environment' } } }`. This asks the browser for the rear camera directly — no device enumeration step — which triggers the native permission prompt correctly on both iOS Safari and Android Chrome.
+1. When the scanner is opened, `decodeFromConstraints()` is called with `{ video: { facingMode: { ideal: 'environment' } } }`. This asks the browser for the rear camera directly — no device enumeration step before requesting the camera — which triggers the native permission prompt correctly on both iOS Safari and Android Chrome.
 2. After the stream is live, `navigator.mediaDevices.enumerateDevices()` is called (at this point permission is already granted, so device labels are populated) only to decide whether to show a **Flip camera** button for devices with multiple cameras.
-3. Camera errors are caught by name: `NotAllowedError` → permission denied message, `NotFoundError` → no camera message, `NotReadableError` → camera in use by another app. A **Try again** button lets the user retry without closing the modal.
+3. Startup errors from `decodeFromConstraints()` are caught by name: `NotAllowedError` / `PermissionDeniedError` → permission denied message, `NotFoundError` / `DevicesNotFoundError` → no camera message, `NotReadableError` / `TrackStartError` → camera in use by another app, anything else → generic fallback message. A **Try again** button lets the user retry without closing the modal.
 
 ### Recognizing a barcode
 
 4. ZXing's `BrowserMultiFormatReader` decodes frames from the video stream continuously. It supports EAN-13, EAN-8, Code 128, QR Code, and other common formats automatically.
-5. `NotFoundException` is thrown on every frame where no barcode is detected — this is expected and silently ignored. Any other error is logged as a warning.
+5. The decode callback receives a result and an error on every frame. `NotFoundException` is thrown on every frame where no barcode is in view — this is expected and silently ignored. Any other error inside the callback is logged with `console.warn` but not shown to the user; only startup errors (point 3) produce visible error messages.
 6. On a successful decode, `result.getText()` returns the barcode string, the reader is reset (stops the camera), and the value is passed to the parent via `onScanned(value)`.
 7. In the product catalogue and admin product search, the scanned value is matched against both `sku` and `barcode` fields. If a match is found the product detail is opened directly; if not, the value is placed in the search box so the user can see what was scanned.
 
