@@ -5,6 +5,7 @@ import { useStore } from './Store'
 import { useAuth } from '../lib/auth'
 import { useUnread } from '../lib/unread'
 import UpdatePrompt from '../components/UpdatePrompt'
+import OnboardingTour from '../components/OnboardingTour'
 
 function useOnline() {
   const [online, setOnline] = useState(navigator.onLine)
@@ -93,6 +94,7 @@ export default function Layout() {
         <main className="mx-auto w-full max-w-5xl flex-1 pb-24 md:pb-10"><Outlet /></main>
       </div>
       <UpdatePrompt />
+      <OnboardingTour />
     </div>
   )
 }

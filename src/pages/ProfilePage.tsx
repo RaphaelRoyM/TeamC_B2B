@@ -61,7 +61,7 @@ export default function ProfilePage() {
 
   const save = async (e: FormEvent) => {
     e.preventDefault()
-    if (!user || !d) return
+    if (!user || !d || isStaff) return // admin/staff can't edit contact details
     const name = form.name.trim()
     const phone = form.phone.trim()
     if (!name) return setFormError('Name is required.')
@@ -77,6 +77,7 @@ export default function ProfilePage() {
 
   const changePassword = async (e: FormEvent) => {
     e.preventDefault()
+    if (!isStaff) return // only admin/staff may change password
     const email = user?.email ?? d?.email
     if (!email) return
     const pwProblem = passwordError(pw.next)
@@ -128,7 +129,7 @@ export default function ProfilePage() {
           <section className="rounded-md bg-white p-4">
             <div className="mb-1 flex items-center justify-between gap-3">
               <h2 className="text-lg font-bold">Contact</h2>
-              {!editing && (
+              {!editing && !isStaff && (
                 <button type="button" className={btnGhost} onClick={startEdit}>
                   <Pencil size={16} aria-hidden /><span className="ml-2 text-sm">Edit</span>
                 </button>
@@ -158,7 +159,8 @@ export default function ProfilePage() {
             )}
           </section>
 
-          {/* Password */}
+          {/* Password (admin/staff only) */}
+          {isStaff && (
           <section className="rounded-md bg-white p-4">
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-lg font-bold">Password</h2>
@@ -193,6 +195,7 @@ export default function ProfilePage() {
               </form>
             )}
           </section>
+          )}
 
           {counts && role === 'dealer' && (
             <section className="grid grid-cols-2 gap-3">
