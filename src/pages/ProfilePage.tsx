@@ -6,6 +6,7 @@ import { useAuth } from '../lib/auth'
 import { btnGhost, btnPrimary, input } from '../styles/ui'
 import { PasswordInput, PasswordChecklist } from '../components/PasswordField'
 import { passwordError } from '../lib/password'
+import LogoutConfirm from '../components/LogoutConfirm'
 
 const head = { count: 'exact' as const, head: true }
 const date = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { dateStyle: 'medium' })
@@ -23,6 +24,7 @@ const approvalText = {
 export default function ProfilePage() {
   const { user, role, isStaff, signOut } = useAuth()
   const nav = useNavigate()
+  const [confirmOpen, setConfirmOpen] = useState(false)
   const [d, setD] = useState<Details | null>(null)
   const [counts, setCounts] = useState<{ all: number; open: number } | null>(null)
   const [error, setError] = useState('')
@@ -102,7 +104,7 @@ export default function ProfilePage() {
     <div className="mx-auto w-full max-w-2xl space-y-5 p-4 md:p-8">
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-2xl font-bold text-[#2F4858]">Profile</h1>
-        <button className={btnGhost} aria-label="Log out" onClick={async () => { await signOut(); nav('/') }}>
+        <button className={btnGhost} aria-label="Log out" onClick={() => setConfirmOpen(true)}>
           <LogOut size={20} aria-hidden /><span className="ml-2 text-sm">Logout</span>
         </button>
       </div>
@@ -203,6 +205,13 @@ export default function ProfilePage() {
 
           {isStaff && <Link to="/admin" className="inline-block min-h-11 underline">Go to admin dashboard</Link>}
         </>
+      )}
+
+      {confirmOpen && (
+        <LogoutConfirm
+          onConfirm={async () => { await signOut(); nav('/') }}
+          onCancel={() => setConfirmOpen(false)}
+        />
       )}
     </div>
   )
