@@ -271,3 +271,45 @@ src/
 - Offline enquiry submissions are stored in IndexedDB.
 - Queued enquiries are synchronized automatically after the browser fires the `online` event.
 - Chat, authentication, live status updates, and database writes require connectivity.
+
+## CSV handling
+
+**Package:** Native browser `FileReader` API — no external library.
+
+### Reading CSV data
+
+1. The user picks a `.csv` file via a file input. `FileReader.readAsText()` reads it as a plain string.
+2. A custom parser splits the text on line breaks, skips blank lines and any line starting with `#` (used for template example rows), then parses each line character-by-character to handle quoted fields and embedded commas correctly.
+3. The first non-skipped line is treated as the header row. Each subsequent line is mapped into a keyed object using those headers.
+4. Each row is converted into a typed `CsvRow` object with fields: `sku`, `barcode`, `name`, `description`, `category`, `brand`, `unit`, `price`, `stock`, `status`, and up to 5 spec key/value pairs.
+5. Every row is immediately validated (required fields, numeric ranges, SKU format, category existence) and field-level errors are attached to the row object.
+
+### Reviewing and editing before import
+
+6. All parsed rows are displayed in an editable table. Each cell is an input or dropdown — the user can fix errors inline before importing.
+7. Category and brand cells use live dropdowns populated from Supabase. New brands typed in the CSV are created automatically on import.
+8. Each row also has an **Images** column where the user can attach photos (up to 8 per row, max 5 MB each) before saving.
+
+### Importing to database
+
+9. On "Import", only rows with no validation errors are processed, one at a time.
+10. For each row: category is resolved by name, brand is resolved or created, a duplicate check runs against the database (by SKU and by name + specifications), then the product and inventory records are inserted.
+11. If images were attached, each file is uploaded to Supabase Storage under `{SKU}/{timestamp}-{index}-{filename}` and a `product_images` row is inserted with the correct `sort_order`.
+12. Each row shows live status: Importing → Imported / error with reason.
+
+## Barcode handling
+
+**Packages:** `@zxing/library`, `@zxing/browser`
+
+### Camera detection
+
+1. When the scanner is opened, `decodeFromConstraints()` is called with `{ video: { facingMode: { ideal: 'environment' } } }`. This asks the browser for the rear camera directly — no device enumeration step — which triggers the native permission prompt correctly on both iOS Safari and Android Chrome.
+2. After the stream is live, `navigator.mediaDevices.enumerateDevices()` is called (at this point permission is already granted, so device labels are populated) only to decide whether to show a **Flip camera** button for devices with multiple cameras.
+3. Camera errors are caught by name: `NotAllowedError` → permission denied message, `NotFoundError` → no camera message, `NotReadableError` → camera in use by another app. A **Try again** button lets the user retry without closing the modal.
+
+### Recognizing a barcode
+
+4. ZXing's `BrowserMultiFormatReader` decodes frames from the video stream continuously. It supports EAN-13, EAN-8, Code 128, QR Code, and other common formats automatically.
+5. `NotFoundException` is thrown on every frame where no barcode is detected — this is expected and silently ignored. Any other error is logged as a warning.
+6. On a successful decode, `result.getText()` returns the barcode string, the reader is reset (stops the camera), and the value is passed to the parent via `onScanned(value)`.
+7. In the product catalogue and admin product search, the scanned value is matched against both `sku` and `barcode` fields. If a match is found the product detail is opened directly; if not, the value is placed in the search box so the user can see what was scanned.
