@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { BrowserMultiFormatReader, NotFoundException } from '@zxing/library'
-import { X, Camera, CameraOff } from 'lucide-react'
+import { X, Camera, CameraOff, RefreshCw } from 'lucide-react'
 
 type Props = {
   onScanned: (value: string) => void
@@ -12,52 +12,69 @@ export default function BarcodeScanner({ onScanned, onClose }: Props) {
   const readerRef = useRef<BrowserMultiFormatReader | null>(null)
   const [error, setError] = useState('')
   const [scanning, setScanning] = useState(false)
-  const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
-  const [deviceId, setDeviceId] = useState<string>('')
+  // null = not yet known, true = has multiple cameras (show flip button)
+  const [hasMultiple, setHasMultiple] = useState(false)
+  const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment')
 
-  // Initialise reader and list cameras
-  useEffect(() => {
+  const startScanner = (facing: 'environment' | 'user') => {
+    if (!videoRef.current) return
+
+    // Reset any previous reader
+    readerRef.current?.reset()
+
     const reader = new BrowserMultiFormatReader()
     readerRef.current = reader
-
-    reader.listVideoInputDevices().then((devs) => {
-      if (devs.length === 0) {
-        setError('No camera found on this device.')
-        return
-      }
-      setDevices(devs)
-      // Prefer rear camera on mobile
-      const rear = devs.find((d) => /back|rear|environment/i.test(d.label))
-      setDeviceId(rear?.deviceId ?? devs[0].deviceId)
-    }).catch(() => setError('Could not access camera. Check browser permissions.'))
-
-    return () => { reader.reset() }
-  }, [])
-
-  // Start scanning whenever deviceId is set
-  useEffect(() => {
-    if (!deviceId || !videoRef.current) return
-    const reader = readerRef.current
-    if (!reader) return
-
-    setScanning(true)
+    setScanning(false)
     setError('')
 
-    reader.decodeFromVideoDevice(deviceId, videoRef.current, (result, err) => {
-      if (result) {
-        const value = result.getText()
-        reader.reset()
-        setScanning(false)
-        onScanned(value)
-      }
-      if (err && !(err instanceof NotFoundException)) {
-        // NotFoundException is thrown continuously while no barcode is in frame — ignore it
-        console.warn('Scanner error:', err)
-      }
-    }).catch(() => setError('Could not start the camera. Check permissions and try again.'))
+    const constraints: MediaStreamConstraints = {
+      video: { facingMode: { ideal: facing } },
+      audio: false,
+    }
 
-    return () => { reader.reset(); setScanning(false) }
-  }, [deviceId])
+    reader
+      .decodeFromConstraints(constraints, videoRef.current, (result, err) => {
+        if (result) {
+          const value = result.getText()
+          reader.reset()
+          setScanning(false)
+          onScanned(value)
+          return
+        }
+        if (err && !(err instanceof NotFoundException)) {
+          // NotFoundException fires constantly while no barcode is in frame — ignore it.
+          // Any other error (NotAllowedError, NotFoundError, etc.) is real.
+          console.warn('Scanner error:', err)
+        }
+      })
+      .then(() => {
+        setScanning(true)
+        // After stream is live, check how many video inputs the device has
+        // so we can show the flip button only when it makes sense.
+        navigator.mediaDevices?.enumerateDevices().then((devs) => {
+          const cams = devs.filter((d) => d.kind === 'videoinput')
+          setHasMultiple(cams.length > 1)
+        })
+      })
+      .catch((err: unknown) => {
+        const name = err instanceof Error ? err.name : ''
+        if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+          setError('Camera access was denied. Please allow camera permission in your browser settings and try again.')
+        } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+          setError('No camera found on this device.')
+        } else if (name === 'NotReadableError' || name === 'TrackStartError') {
+          setError('Camera is in use by another app. Close it and try again.')
+        } else {
+          setError('Could not start the camera. Check permissions and try again.')
+        }
+      })
+  }
+
+  // Start on mount
+  useEffect(() => {
+    startScanner('environment')
+    return () => { readerRef.current?.reset() }
+  }, [])
 
   // Close on Escape
   useEffect(() => {
@@ -65,6 +82,12 @@ export default function BarcodeScanner({ onScanned, onClose }: Props) {
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
   }, [onClose])
+
+  const flipCamera = () => {
+    const next = facingMode === 'environment' ? 'user' : 'environment'
+    setFacingMode(next)
+    startScanner(next)
+  }
 
   return (
     <>
@@ -84,13 +107,25 @@ export default function BarcodeScanner({ onScanned, onClose }: Props) {
             <Camera size={18} aria-hidden />
             <span className="text-sm font-semibold">Scan barcode</span>
           </div>
-          <button
-            onClick={onClose}
-            aria-label="Close scanner"
-            className="rounded-md p-1 text-white/70 hover:bg-white/10 hover:text-white"
-          >
-            <X size={20} aria-hidden />
-          </button>
+          <div className="flex items-center gap-1">
+            {hasMultiple && (
+              <button
+                onClick={flipCamera}
+                aria-label="Flip camera"
+                title="Flip camera"
+                className="rounded-md p-1 text-white/70 hover:bg-white/10 hover:text-white"
+              >
+                <RefreshCw size={18} aria-hidden />
+              </button>
+            )}
+            <button
+              onClick={onClose}
+              aria-label="Close scanner"
+              className="rounded-md p-1 text-white/70 hover:bg-white/10 hover:text-white"
+            >
+              <X size={20} aria-hidden />
+            </button>
+          </div>
         </div>
 
         {/* Camera view */}
@@ -98,7 +133,7 @@ export default function BarcodeScanner({ onScanned, onClose }: Props) {
           <video
             ref={videoRef}
             className="w-full"
-            style={{ height: 280, objectFit: 'cover', transform: 'scaleX(-1)' }}
+            style={{ height: 280, objectFit: 'cover' }}
             autoPlay
             muted
             playsInline
@@ -107,16 +142,12 @@ export default function BarcodeScanner({ onScanned, onClose }: Props) {
           {/* Scan guide overlay */}
           {scanning && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-              {/* Dimmed corners */}
               <div className="absolute inset-0 bg-black/40" />
-              {/* Clear scan window */}
               <div className="relative h-28 w-72 rounded-md border-2 border-[#F2B705] bg-transparent shadow-[0_0_0_9999px_rgba(0,0,0,0.4)]">
-                {/* Corner accents */}
                 <span className="absolute -left-0.5 -top-0.5 h-5 w-5 rounded-tl border-l-4 border-t-4 border-[#F2B705]" />
                 <span className="absolute -right-0.5 -top-0.5 h-5 w-5 rounded-tr border-r-4 border-t-4 border-[#F2B705]" />
                 <span className="absolute -bottom-0.5 -left-0.5 h-5 w-5 rounded-bl border-b-4 border-l-4 border-[#F2B705]" />
                 <span className="absolute -bottom-0.5 -right-0.5 h-5 w-5 rounded-br border-b-4 border-r-4 border-[#F2B705]" />
-                {/* Scan line animation */}
                 <div className="scan-line absolute left-1 right-1 h-0.5 rounded bg-[#F2B705]/80" />
               </div>
             </div>
@@ -131,27 +162,23 @@ export default function BarcodeScanner({ onScanned, onClose }: Props) {
 
         {/* Footer */}
         <div className="px-4 py-3 space-y-2">
-          {error && <p className="text-sm text-red-400">{error}</p>}
-
-          {!error && scanning && (
+          {error ? (
+            <div className="space-y-2">
+              <p className="text-sm text-red-400">{error}</p>
+              <button
+                onClick={() => startScanner(facingMode)}
+                className="inline-flex items-center gap-2 rounded-md border border-white/20 px-3 py-1.5 text-xs text-white hover:bg-white/10"
+              >
+                <RefreshCw size={13} aria-hidden />
+                Try again
+              </button>
+            </div>
+          ) : scanning ? (
             <p className="text-center text-xs text-white/60">
               Point the camera at a barcode
             </p>
-          )}
-
-          {/* Camera selector — shown only if multiple cameras */}
-          {devices.length > 1 && (
-            <select
-              value={deviceId}
-              onChange={(e) => setDeviceId(e.target.value)}
-              className="w-full rounded-md border border-white/20 bg-white/10 px-3 py-2 text-sm text-white focus:outline-none"
-            >
-              {devices.map((d) => (
-                <option key={d.deviceId} value={d.deviceId} className="bg-[#1F2A33]">
-                  {d.label || `Camera ${devices.indexOf(d) + 1}`}
-                </option>
-              ))}
-            </select>
+          ) : (
+            <p className="text-center text-xs text-white/60">Starting camera…</p>
           )}
         </div>
       </div>
