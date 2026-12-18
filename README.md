@@ -313,3 +313,9 @@ src/
 5. `NotFoundException` is thrown on every frame where no barcode is detected — this is expected and silently ignored. Any other error is logged as a warning.
 6. On a successful decode, `result.getText()` returns the barcode string, the reader is reset (stops the camera), and the value is passed to the parent via `onScanned(value)`.
 7. In the product catalogue and admin product search, the scanned value is matched against both `sku` and `barcode` fields. If a match is found the product detail is opened directly; if not, the value is placed in the search box so the user can see what was scanned.
+
+## Team
+
+- Raphael Roy
+- Mohammed Sahal
+- Janvi Prince
