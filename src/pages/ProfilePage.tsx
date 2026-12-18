@@ -6,6 +6,7 @@ import { useAuth } from '../lib/auth'
 import { btnGhost, btnPrimary, input } from '../styles/ui'
 import { PasswordInput, PasswordChecklist } from '../components/PasswordField'
 import { passwordError } from '../lib/password'
+import LogoutConfirm from '../components/LogoutConfirm'
 
 const head = { count: 'exact' as const, head: true }
 const date = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { dateStyle: 'medium' })
@@ -23,6 +24,7 @@ const approvalText = {
 export default function ProfilePage() {
   const { user, role, isStaff, signOut } = useAuth()
   const nav = useNavigate()
+  const [confirmOpen, setConfirmOpen] = useState(false)
   const [d, setD] = useState<Details | null>(null)
   const [counts, setCounts] = useState<{ all: number; open: number } | null>(null)
   const [error, setError] = useState('')
@@ -61,7 +63,7 @@ export default function ProfilePage() {
 
   const save = async (e: FormEvent) => {
     e.preventDefault()
-    if (!user || !d) return
+    if (!user || !d || isStaff) return // admin/staff can't edit contact details
     const name = form.name.trim()
     const phone = form.phone.trim()
     if (!name) return setFormError('Name is required.')
@@ -77,6 +79,7 @@ export default function ProfilePage() {
 
   const changePassword = async (e: FormEvent) => {
     e.preventDefault()
+    if (!isStaff) return // only admin/staff may change password
     const email = user?.email ?? d?.email
     if (!email) return
     const pwProblem = passwordError(pw.next)
@@ -102,7 +105,7 @@ export default function ProfilePage() {
     <div className="mx-auto w-full max-w-2xl space-y-5 p-4 md:p-8">
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-2xl font-bold text-[#2F4858]">Profile</h1>
-        <button className={btnGhost} aria-label="Log out" onClick={async () => { await signOut(); nav('/') }}>
+        <button className={btnGhost} aria-label="Log out" onClick={() => setConfirmOpen(true)}>
           <LogOut size={20} aria-hidden /><span className="ml-2 text-sm">Logout</span>
         </button>
       </div>
@@ -128,7 +131,7 @@ export default function ProfilePage() {
           <section className="rounded-md bg-white p-4">
             <div className="mb-1 flex items-center justify-between gap-3">
               <h2 className="text-lg font-bold">Contact</h2>
-              {!editing && (
+              {!editing && !isStaff && (
                 <button type="button" className={btnGhost} onClick={startEdit}>
                   <Pencil size={16} aria-hidden /><span className="ml-2 text-sm">Edit</span>
                 </button>
@@ -158,7 +161,8 @@ export default function ProfilePage() {
             )}
           </section>
 
-          {/* Password */}
+          {/* Password (admin/staff only) */}
+          {isStaff && (
           <section className="rounded-md bg-white p-4">
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-lg font-bold">Password</h2>
@@ -193,6 +197,7 @@ export default function ProfilePage() {
               </form>
             )}
           </section>
+          )}
 
           {counts && role === 'dealer' && (
             <section className="grid grid-cols-2 gap-3">
@@ -203,6 +208,13 @@ export default function ProfilePage() {
 
           {isStaff && <Link to="/admin" className="inline-block min-h-11 underline">Go to admin dashboard</Link>}
         </>
+      )}
+
+      {confirmOpen && (
+        <LogoutConfirm
+          onConfirm={async () => { await signOut(); nav('/') }}
+          onCancel={() => setConfirmOpen(false)}
+        />
       )}
     </div>
   )

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { ChevronDown, Loader2, Minus, Plus, RefreshCw, Trash2, WifiOff } from 'lucide-react'
 import { v4 as uuidv4 } from 'uuid'
 import EnquiryChat from '../components/EnquiryChat'
+import StatusAnim, { AnimStyles } from '../components/StatusAnim'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
 import { inr, useCatalogue } from '../lib/Catalogue'
@@ -308,6 +309,7 @@ export default function EnquiryPage() {
 
   return (
     <div className="mx-auto w-full max-w-2xl space-y-4 p-4 md:p-8">
+      <AnimStyles />
       <h1 className="text-xl font-bold">Enquiries</h1>
 
       {/* Offline queue banner */}
@@ -337,7 +339,8 @@ export default function EnquiryPage() {
 
       {/* Submission confirmation */}
       {sent && (
-        <div role="status" className="space-y-2 rounded-md bg-[#cfe3d6] p-3 text-sm text-[#1d4d2f]">
+        <div key={sent.ref} className={`space-y-2 rounded-md p-3 text-sm ${sent.queued ? 'bg-[#fff3cd] text-[#856404]' : 'bg-[#cfe3d6] text-[#1d4d2f]'}`}>
+          <StatusAnim kind={sent.queued ? 'queued' : 'sent'} />
           {sent.queued ? (
             <p>
               <WifiOff size={14} className="mr-1 inline" aria-hidden />
@@ -489,13 +492,14 @@ export default function EnquiryPage() {
                       <span className="block text-sm text-[#4b5963]">{when(h.created_at)} · {h.enquiry_items.length} items</span>
                     </span>
                     <span className="flex shrink-0 items-center gap-2">
-                      <span className={`rounded-full px-3 py-1 text-xs font-semibold ${st.cls}`}>{st.text}</span>
+                      <span key={h.status} className={`rounded-full px-3 py-1 text-xs font-semibold ${st.cls} ${h.status === 'accepted' || h.status === 'rejected' ? 'pb-badge' : ''}`}>{st.text}</span>
                       <ChevronDown size={18} aria-hidden className={open ? 'rotate-180' : ''} />
                     </span>
                   </button>
 
                   {open && (
                     <div className="space-y-4 border-t border-[#e6ebed] p-3">
+                      {(h.status === 'accepted' || h.status === 'rejected') && <StatusAnim key={h.status} kind={h.status} />}
                       <ul className="divide-y divide-[#e6ebed] text-sm">
                         {h.enquiry_items.map((i) => (
                           <li key={i.id} className="flex justify-between gap-3 py-2">
